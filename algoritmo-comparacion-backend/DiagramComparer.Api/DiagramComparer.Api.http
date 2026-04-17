@@ -75,6 +75,22 @@ Content-Type: application/json
 
 {
   "left": {
+    "format": "graphml",
+    "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><graphml xmlns=\"http://graphml.graphdrawing.org/xmlns\"><graph id=\"v1\" edgedefault=\"directed\"><node id=\"api\"><data key=\"type\">service</data><data key=\"label\">API</data></node></graph></graphml>"
+  },
+  "right": {
+    "format": "graphml",
+    "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><graphml xmlns=\"http://graphml.graphdrawing.org/xmlns\"><graph id=\"v2\" edgedefault=\"directed\"><node id=\"api\"><data key=\"type\">service</data><data key=\"label\">API Gateway</data></node><node id=\"db\"><data key=\"type\">database</data><data key=\"label\">MongoDB</data></node><edge id=\"edge-1\" source=\"api\" target=\"db\"><data key=\"type\">connection</data><data key=\"label\">stores</data></edge></graph></graphml>"
+  }
+}
+
+###
+
+POST {{DiagramComparer.Api_HostAddress}}/api/compare/raw
+Content-Type: application/json
+
+{
+  "left": {
     "format": "normalized-xml",
     "content": "<diagram id=\"v1\" type=\"architecture\"><nodes><node id=\"api\" type=\"service\" label=\"API\"><properties><property name=\"language\" value=\"C#\" /></properties></node></nodes><edges /></diagram>"
   },

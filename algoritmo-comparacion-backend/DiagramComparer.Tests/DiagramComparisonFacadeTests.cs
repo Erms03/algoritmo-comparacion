@@ -61,11 +61,11 @@ public sealed class DiagramComparisonFacadeTests
     public void CompareRaw_ShouldFailForUnsupportedFormat()
     {
         var action = () => _facade.Compare(
-            new RawDiagramInput { Format = "graphml", Content = "<graphml />" },
+            new RawDiagramInput { Format = "bpmn", Content = "<bpmn />" },
             new RawDiagramInput { Format = "normalized-json", Content = """{ "nodes": [], "edges": [] }""" });
 
         var exception = Assert.Throws<UnsupportedDiagramFormatException>(action);
-        Assert.Equal("graphml", exception.Format);
+        Assert.Equal("bpmn", exception.Format);
     }
 
     [Fact]
@@ -97,6 +97,49 @@ public sealed class DiagramComparisonFacadeTests
         var result = xmlFacade.Compare(
             new RawDiagramInput { Format = "normalized-xml", Content = leftContent },
             new RawDiagramInput { Format = "normalized-xml", Content = rightContent });
+
+        Assert.Single(result.AddedNodes);
+        Assert.Single(result.ModifiedNodes);
+    }
+
+    [Fact]
+    public void CompareRaw_ShouldNormalizeAndCompareGraphMlPayloads()
+    {
+        var graphMlFacade = new DiagramComparisonFacade(
+            new DiagramNormalizerFactory([new NormalizedJsonDiagramNormalizer(), new NormalizedXmlDiagramNormalizer(), new GraphMlDiagramNormalizer()]),
+            new DiagramComparisonService());
+
+        const string leftContent = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <graphml xmlns="http://graphml.graphdrawing.org/xmlns">
+              <graph id="left" edgedefault="directed">
+                <node id="api">
+                  <data key="type">service</data>
+                  <data key="label">API</data>
+                </node>
+              </graph>
+            </graphml>
+            """;
+
+        const string rightContent = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <graphml xmlns="http://graphml.graphdrawing.org/xmlns">
+              <graph id="right" edgedefault="directed">
+                <node id="api">
+                  <data key="type">service</data>
+                  <data key="label">API Gateway</data>
+                </node>
+                <node id="db">
+                  <data key="type">database</data>
+                  <data key="label">MongoDB</data>
+                </node>
+              </graph>
+            </graphml>
+            """;
+
+        var result = graphMlFacade.Compare(
+            new RawDiagramInput { Format = "graphml", Content = leftContent },
+            new RawDiagramInput { Format = "graphml", Content = rightContent });
 
         Assert.Single(result.AddedNodes);
         Assert.Single(result.ModifiedNodes);
