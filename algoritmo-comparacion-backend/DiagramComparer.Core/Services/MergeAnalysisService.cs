@@ -184,6 +184,11 @@ public sealed class MergeAnalysisService(IDiagramComparisonService comparisonSer
             return new NodeResolution(null, new NodeMergeConflict(key, "Node deleted in one branch and modified in the other.", baseNode, leftNode, rightNode, BuildNodeOptions(baseNode, leftNode, rightNode, recommended)));
         }
 
+        if (TryMergeNodeChanges(baseNode, leftNode, rightNode, out var mergedNode))
+        {
+            return new NodeResolution(mergedNode, null);
+        }
+
         return new NodeResolution(null, new NodeMergeConflict(key, "Node modified differently in both branches.", baseNode, leftNode, rightNode, BuildNodeOptions(baseNode, leftNode, rightNode, MergeResolutionStrategy.KeepLeft)));
     }
 
@@ -228,6 +233,11 @@ public sealed class MergeAnalysisService(IDiagramComparisonService comparisonSer
         {
             var recommended = leftEdge is null ? MergeResolutionStrategy.KeepRight : MergeResolutionStrategy.KeepLeft;
             return new EdgeResolution(null, new EdgeMergeConflict(key, "Edge deleted in one branch and modified in the other.", baseEdge, leftEdge, rightEdge, BuildEdgeOptions(baseEdge, leftEdge, rightEdge, recommended)));
+        }
+
+        if (TryMergeEdgeChanges(baseEdge, leftEdge, rightEdge, out var mergedEdge))
+        {
+            return new EdgeResolution(mergedEdge, null);
         }
 
         return new EdgeResolution(null, new EdgeMergeConflict(key, "Edge modified differently in both branches.", baseEdge, leftEdge, rightEdge, BuildEdgeOptions(baseEdge, leftEdge, rightEdge, MergeResolutionStrategy.KeepLeft)));
@@ -368,6 +378,121 @@ public sealed class MergeAnalysisService(IDiagramComparisonService comparisonSer
         }
 
         return true;
+    }
+
+    private static bool TryMergeNodeChanges(
+        DiagramNode baseNode,
+        DiagramNode leftNode,
+        DiagramNode rightNode,
+        out DiagramNode mergedNode)
+    {
+        mergedNode = default!;
+
+        if (!TryMergeScalar(baseNode.Id, leftNode.Id, rightNode.Id, out var id) ||
+            !TryMergeScalar(baseNode.Type, leftNode.Type, rightNode.Type, out var type) ||
+            !TryMergeScalar(baseNode.Label, leftNode.Label, rightNode.Label, out var label) ||
+            !TryMergeProperties(baseNode.Properties, leftNode.Properties, rightNode.Properties, out var properties))
+        {
+            return false;
+        }
+
+        mergedNode = new DiagramNode
+        {
+            Id = id,
+            Type = type,
+            Label = label,
+            Properties = properties
+        };
+
+        return true;
+    }
+
+    private static bool TryMergeEdgeChanges(
+        DiagramEdge baseEdge,
+        DiagramEdge leftEdge,
+        DiagramEdge rightEdge,
+        out DiagramEdge mergedEdge)
+    {
+        mergedEdge = default!;
+
+        if (!TryMergeScalar(baseEdge.Id, leftEdge.Id, rightEdge.Id, out var id) ||
+            !TryMergeScalar(baseEdge.SourceId, leftEdge.SourceId, rightEdge.SourceId, out var sourceId) ||
+            !TryMergeScalar(baseEdge.TargetId, leftEdge.TargetId, rightEdge.TargetId, out var targetId) ||
+            !TryMergeScalar(baseEdge.Type, leftEdge.Type, rightEdge.Type, out var type) ||
+            !TryMergeScalar(baseEdge.Label, leftEdge.Label, rightEdge.Label, out var label) ||
+            !TryMergeProperties(baseEdge.Properties, leftEdge.Properties, rightEdge.Properties, out var properties))
+        {
+            return false;
+        }
+
+        mergedEdge = new DiagramEdge
+        {
+            Id = id,
+            SourceId = sourceId,
+            TargetId = targetId,
+            Type = type,
+            Label = label,
+            Properties = properties
+        };
+
+        return true;
+    }
+
+    private static bool TryMergeProperties(
+        IReadOnlyDictionary<string, string?> baseProperties,
+        IReadOnlyDictionary<string, string?> leftProperties,
+        IReadOnlyDictionary<string, string?> rightProperties,
+        out Dictionary<string, string?> mergedProperties)
+    {
+        mergedProperties = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        var allKeys = baseProperties.Keys
+            .Concat(leftProperties.Keys)
+            .Concat(rightProperties.Keys)
+            .Distinct(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var key in allKeys)
+        {
+            baseProperties.TryGetValue(key, out var baseValue);
+            leftProperties.TryGetValue(key, out var leftValue);
+            rightProperties.TryGetValue(key, out var rightValue);
+
+            if (!TryMergeScalar(baseValue, leftValue, rightValue, out var mergedValue))
+            {
+                mergedProperties = default!;
+                return false;
+            }
+
+            if (mergedValue is not null)
+            {
+                mergedProperties[key] = mergedValue;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool TryMergeScalar<T>(T baseValue, T leftValue, T rightValue, out T mergedValue)
+    {
+        if (Equals(leftValue, rightValue))
+        {
+            mergedValue = leftValue;
+            return true;
+        }
+
+        if (Equals(baseValue, leftValue))
+        {
+            mergedValue = rightValue;
+            return true;
+        }
+
+        if (Equals(baseValue, rightValue))
+        {
+            mergedValue = leftValue;
+            return true;
+        }
+
+        mergedValue = default!;
+        return false;
     }
 
     private sealed record NodeResolution(DiagramNode? MergedNode, NodeMergeConflict? Conflict);

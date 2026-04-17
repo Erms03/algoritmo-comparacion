@@ -83,6 +83,59 @@ public sealed class MergeAnalysisServiceTests
     }
 
     [Fact]
+    public void Analyze_ShouldAutoMergeNode_WhenBranchesChangeDifferentFields()
+    {
+        var @base = new NormalizedDiagram
+        {
+            Nodes =
+            [
+                new DiagramNode
+                {
+                    Id = "api",
+                    Type = "Service",
+                    Label = "API",
+                    Properties = new Dictionary<string, string?> { ["language"] = "C#" }
+                }
+            ]
+        };
+
+        var left = new NormalizedDiagram
+        {
+            Nodes =
+            [
+                new DiagramNode
+                {
+                    Id = "api",
+                    Type = "Service",
+                    Label = "API Gateway",
+                    Properties = new Dictionary<string, string?> { ["language"] = "C#" }
+                }
+            ]
+        };
+
+        var right = new NormalizedDiagram
+        {
+            Nodes =
+            [
+                new DiagramNode
+                {
+                    Id = "api",
+                    Type = "Service",
+                    Label = "API",
+                    Properties = new Dictionary<string, string?> { ["language"] = "C#", ["framework"] = ".NET" }
+                }
+            ]
+        };
+
+        var result = _service.Analyze(@base, left, right);
+
+        Assert.False(result.HasConflicts);
+        var mergedNode = Assert.Single(result.MergedDiagram.Nodes);
+        Assert.Equal("API Gateway", mergedNode.Label);
+        Assert.Equal(".NET", mergedNode.Properties["framework"]);
+    }
+
+    [Fact]
     public void Analyze_ShouldAutoMergeEdge_WhenOnlyOneBranchChangesIt()
     {
         var @base = new NormalizedDiagram
@@ -135,6 +188,65 @@ public sealed class MergeAnalysisServiceTests
         Assert.False(result.HasConflicts);
         var mergedEdge = Assert.Single(result.MergedDiagram.Edges);
         Assert.Equal("reads data", mergedEdge.Label);
+    }
+
+    [Fact]
+    public void Analyze_ShouldAutoMergeEdge_WhenBranchesChangeDifferentFields()
+    {
+        var @base = new NormalizedDiagram
+        {
+            Edges =
+            [
+                new DiagramEdge
+                {
+                    Id = "edge-1",
+                    SourceId = "api",
+                    TargetId = "db",
+                    Type = "Connection",
+                    Label = "reads",
+                    Properties = new Dictionary<string, string?> { ["protocol"] = "http" }
+                }
+            ]
+        };
+
+        var left = new NormalizedDiagram
+        {
+            Edges =
+            [
+                new DiagramEdge
+                {
+                    Id = "edge-1",
+                    SourceId = "api",
+                    TargetId = "db",
+                    Type = "Connection",
+                    Label = "reads data",
+                    Properties = new Dictionary<string, string?> { ["protocol"] = "http" }
+                }
+            ]
+        };
+
+        var right = new NormalizedDiagram
+        {
+            Edges =
+            [
+                new DiagramEdge
+                {
+                    Id = "edge-1",
+                    SourceId = "api",
+                    TargetId = "db",
+                    Type = "Connection",
+                    Label = "reads",
+                    Properties = new Dictionary<string, string?> { ["protocol"] = "http", ["transport"] = "https" }
+                }
+            ]
+        };
+
+        var result = _service.Analyze(@base, left, right);
+
+        Assert.False(result.HasConflicts);
+        var mergedEdge = Assert.Single(result.MergedDiagram.Edges);
+        Assert.Equal("reads data", mergedEdge.Label);
+        Assert.Equal("https", mergedEdge.Properties["transport"]);
     }
 
     [Fact]
