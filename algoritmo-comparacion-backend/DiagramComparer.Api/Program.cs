@@ -1,8 +1,17 @@
+using DiagramComparer.Core.Application;
+using DiagramComparer.Core.Factories;
+using DiagramComparer.Core.Normalization;
+using DiagramComparer.Core.Services;
+
 var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
 
 builder.Services.AddControllers();
+builder.Services.AddSingleton<IDiagramNormalizer, NormalizedJsonDiagramNormalizer>();
+builder.Services.AddSingleton<IDiagramNormalizerFactory, DiagramNormalizerFactory>();
+builder.Services.AddSingleton<IDiagramComparisonService, DiagramComparisonService>();
+builder.Services.AddSingleton<IDiagramComparisonFacade, DiagramComparisonFacade>();
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
 builder.Services.AddOpenApi();
 

@@ -1,6 +1,71 @@
-@DiagramComparer.Api_HostAddress = http://localhost:5047
+@DiagramComparer.Api_HostAddress = https://localhost:7158
 
-GET {{DiagramComparer.Api_HostAddress}}/weatherforecast/
-Accept: application/json
+POST {{DiagramComparer.Api_HostAddress}}/api/compare
+Content-Type: application/json
+
+{
+  "left": {
+    "diagramId": "v1",
+    "diagramType": "architecture",
+    "nodes": [
+      {
+        "id": "api",
+        "type": "service",
+        "label": "API",
+        "properties": {
+          "language": "C#"
+        }
+      }
+    ],
+    "edges": []
+  },
+  "right": {
+    "diagramId": "v2",
+    "diagramType": "architecture",
+    "nodes": [
+      {
+        "id": "api",
+        "type": "service",
+        "label": "API Gateway",
+        "properties": {
+          "language": "C#"
+        }
+      },
+      {
+        "id": "db",
+        "type": "database",
+        "label": "MongoDB",
+        "properties": {
+          "engine": "MongoDB"
+        }
+      }
+    ],
+    "edges": [
+      {
+        "id": "edge-1",
+        "sourceId": "api",
+        "targetId": "db",
+        "type": "connection",
+        "label": "stores"
+      }
+    ]
+  }
+}
+
+###
+
+POST {{DiagramComparer.Api_HostAddress}}/api/compare/raw
+Content-Type: application/json
+
+{
+  "left": {
+    "format": "normalized-json",
+    "content": "{\n  \"diagramId\": \"v1\",\n  \"diagramType\": \"architecture\",\n  \"nodes\": [\n    {\n      \"id\": \"api\",\n      \"type\": \"service\",\n      \"label\": \"API\",\n      \"properties\": {\n        \"language\": \"C#\"\n      }\n    }\n  ],\n  \"edges\": []\n}"
+  },
+  "right": {
+    "format": "normalized-json",
+    "content": "{\n  \"diagramId\": \"v2\",\n  \"diagramType\": \"architecture\",\n  \"nodes\": [\n    {\n      \"id\": \"api\",\n      \"type\": \"service\",\n      \"label\": \"API Gateway\",\n      \"properties\": {\n        \"language\": \"C#\"\n      }\n    },\n    {\n      \"id\": \"db\",\n      \"type\": \"database\",\n      \"label\": \"MongoDB\",\n      \"properties\": {\n        \"engine\": \"MongoDB\"\n      }\n    }\n  ],\n  \"edges\": [\n    {\n      \"id\": \"edge-1\",\n      \"sourceId\": \"api\",\n      \"targetId\": \"db\",\n      \"type\": \"connection\",\n      \"label\": \"stores\"\n    }\n  ]\n}"
+  }
+}
 
 ###
