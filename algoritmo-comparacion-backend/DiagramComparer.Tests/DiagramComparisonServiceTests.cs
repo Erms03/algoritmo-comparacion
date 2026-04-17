@@ -1,5 +1,6 @@
 using DiagramComparer.Core.Models;
 using DiagramComparer.Core.Services;
+using ModelMatchType = DiagramComparer.Core.Models.MatchType;
 
 namespace DiagramComparer.Tests;
 
@@ -29,6 +30,9 @@ public sealed class DiagramComparisonServiceTests
 
         var result = _service.Compare(left, right);
 
+        var matchedNode = Assert.Single(result.MatchedNodes);
+        Assert.Equal(ModelMatchType.ExactId, matchedNode.MatchType);
+        Assert.Equal(1d, matchedNode.Score);
         Assert.Single(result.AddedNodes);
         Assert.Equal("n2", result.AddedNodes.Single().Id);
         Assert.Empty(result.RemovedNodes);
@@ -69,6 +73,8 @@ public sealed class DiagramComparisonServiceTests
         var result = _service.Compare(left, right);
 
         var modifiedNode = Assert.Single(result.ModifiedNodes);
+        Assert.Equal(ModelMatchType.ExactId, modifiedNode.MatchType);
+        Assert.Equal(1d, modifiedNode.Score);
         Assert.Contains(modifiedNode.Changes, change => change.PropertyName == "Label");
         Assert.Contains(modifiedNode.Changes, change => change.PropertyName == "Version");
     }
@@ -135,7 +141,11 @@ public sealed class DiagramComparisonServiceTests
         Assert.Empty(result.AddedNodes);
         Assert.Empty(result.RemovedNodes);
         var modifiedNode = Assert.Single(result.ModifiedNodes);
+        var matchedNode = Assert.Single(result.MatchedNodes);
         Assert.Contains("node:semantic:", modifiedNode.MatchKey);
+        Assert.Equal(ModelMatchType.Semantic, modifiedNode.MatchType);
+        Assert.Equal(ModelMatchType.Semantic, matchedNode.MatchType);
+        Assert.True(modifiedNode.Score >= 0.65d);
         Assert.Contains(modifiedNode.Changes, change => change.PropertyName == "Label");
     }
 
@@ -221,7 +231,11 @@ public sealed class DiagramComparisonServiceTests
         Assert.Empty(result.AddedEdges);
         Assert.Empty(result.RemovedEdges);
         var modifiedEdge = Assert.Single(result.ModifiedEdges);
+        var matchedEdge = Assert.Single(result.MatchedEdges);
         Assert.Contains("edge:semantic:", modifiedEdge.MatchKey);
+        Assert.Equal(ModelMatchType.Semantic, modifiedEdge.MatchType);
+        Assert.Equal(ModelMatchType.Semantic, matchedEdge.MatchType);
+        Assert.True(modifiedEdge.Score >= 0.70d);
         Assert.Contains(modifiedEdge.Changes, change => change.PropertyName == "Label");
     }
 
@@ -272,5 +286,43 @@ public sealed class DiagramComparisonServiceTests
         Assert.Single(result.AddedEdges);
         Assert.Single(result.RemovedEdges);
         Assert.Empty(result.ModifiedEdges);
+    }
+
+    [Fact]
+    public void Compare_ShouldExposeSemanticMatchesForTraceability()
+    {
+        var left = new NormalizedDiagram
+        {
+            Nodes =
+            [
+                new DiagramNode
+                {
+                    Type = "Service",
+                    Label = "Auth",
+                    Properties = new Dictionary<string, string?> { ["Role"] = "Gateway" }
+                }
+            ]
+        };
+
+        var right = new NormalizedDiagram
+        {
+            Nodes =
+            [
+                new DiagramNode
+                {
+                    Type = "Service",
+                    Label = "Authentication",
+                    Properties = new Dictionary<string, string?> { ["Role"] = "Gateway" }
+                }
+            ]
+        };
+
+        var result = _service.Compare(left, right);
+
+        var matchedNode = Assert.Single(result.MatchedNodes);
+        Assert.Equal(ModelMatchType.Semantic, matchedNode.MatchType);
+        Assert.True(matchedNode.Score >= 0.65d);
+        Assert.Equal("Auth", matchedNode.Left.Label);
+        Assert.Equal("Authentication", matchedNode.Right.Label);
     }
 }

@@ -1,4 +1,5 @@
 using DiagramComparer.Core.Models;
+using ModelMatchType = DiagramComparer.Core.Models.MatchType;
 
 namespace DiagramComparer.Core.Services;
 
@@ -25,9 +26,9 @@ public sealed class DiagramComparisonService : IDiagramComparisonService
             .ToArray();
 
         var modifiedNodes = nodeMatches
-            .Select(match => new { match.MatchKey, match.Left, match.Right, Changes = GetNodeChanges(match.Left, match.Right) })
+            .Select(match => new { match.MatchKey, match.MatchType, match.Score, match.Left, match.Right, Changes = GetNodeChanges(match.Left, match.Right) })
             .Where(entry => entry.Changes.Count > 0)
-            .Select(entry => new ModifiedNode(entry.MatchKey, entry.Left, entry.Right, entry.Changes))
+            .Select(entry => new ModifiedNode(entry.MatchKey, entry.MatchType, entry.Score, entry.Left, entry.Right, entry.Changes))
             .ToArray();
 
         var addedEdges = right.Edges
@@ -41,16 +42,22 @@ public sealed class DiagramComparisonService : IDiagramComparisonService
             .ToArray();
 
         var modifiedEdges = edgeMatches
-            .Select(match => new { match.MatchKey, match.Left, match.Right, Changes = GetEdgeChanges(match.Left, match.Right) })
+            .Select(match => new { match.MatchKey, match.MatchType, match.Score, match.Left, match.Right, Changes = GetEdgeChanges(match.Left, match.Right) })
             .Where(entry => entry.Changes.Count > 0)
-            .Select(entry => new ModifiedEdge(entry.MatchKey, entry.Left, entry.Right, entry.Changes))
+            .Select(entry => new ModifiedEdge(entry.MatchKey, entry.MatchType, entry.Score, entry.Left, entry.Right, entry.Changes))
             .ToArray();
 
         return new DiagramComparisonResult
         {
+            MatchedNodes = nodeMatches
+                .Select(match => new MatchedNode(match.MatchKey, match.MatchType, match.Score, match.Left, match.Right))
+                .ToArray(),
             AddedNodes = addedNodes,
             RemovedNodes = removedNodes,
             ModifiedNodes = modifiedNodes,
+            MatchedEdges = edgeMatches
+                .Select(match => new MatchedEdge(match.MatchKey, match.MatchType, match.Score, match.Left, match.Right))
+                .ToArray(),
             AddedEdges = addedEdges,
             RemovedEdges = removedEdges,
             ModifiedEdges = modifiedEdges,
@@ -74,7 +81,7 @@ public sealed class DiagramComparisonService : IDiagramComparisonService
 
         foreach (var nodeId in leftById.Keys.Intersect(rightById.Keys, StringComparer.OrdinalIgnoreCase))
         {
-            matches.Add(new NodeMatch($"node:id:{nodeId}", leftById[nodeId], rightById[nodeId]));
+            matches.Add(new NodeMatch($"node:id:{nodeId}", ModelMatchType.ExactId, 1d, leftById[nodeId], rightById[nodeId]));
         }
 
         var matchedLeftNodes = matches.Select(match => match.Left).ToHashSet();
@@ -106,7 +113,7 @@ public sealed class DiagramComparisonService : IDiagramComparisonService
                 continue;
             }
 
-            matches.Add(new NodeMatch(GetSemanticNodeMatchKey(leftNode, candidate.Node), leftNode, candidate.Node));
+            matches.Add(new NodeMatch(GetSemanticNodeMatchKey(leftNode, candidate.Node), ModelMatchType.Semantic, candidate.Score, leftNode, candidate.Node));
             unmatchedRightNodes.Remove(candidate.Node);
         }
 
@@ -132,7 +139,7 @@ public sealed class DiagramComparisonService : IDiagramComparisonService
 
         foreach (var edgeId in leftById.Keys.Intersect(rightById.Keys, StringComparer.OrdinalIgnoreCase))
         {
-            matches.Add(new EdgeMatch($"edge:id:{edgeId}", leftById[edgeId], rightById[edgeId]));
+            matches.Add(new EdgeMatch($"edge:id:{edgeId}", ModelMatchType.ExactId, 1d, leftById[edgeId], rightById[edgeId]));
         }
 
         var matchedLeftEdges = matches.Select(match => match.Left).ToHashSet();
@@ -166,7 +173,7 @@ public sealed class DiagramComparisonService : IDiagramComparisonService
                 continue;
             }
 
-            matches.Add(new EdgeMatch(GetSemanticEdgeMatchKey(leftEdge, candidate.Edge), leftEdge, candidate.Edge));
+            matches.Add(new EdgeMatch(GetSemanticEdgeMatchKey(leftEdge, candidate.Edge), ModelMatchType.Semantic, candidate.Score, leftEdge, candidate.Edge));
             unmatchedRightEdges.Remove(candidate.Edge);
         }
 
@@ -512,7 +519,7 @@ public sealed class DiagramComparisonService : IDiagramComparisonService
         return Math.Round(Math.Clamp(similarity, 0d, 1d), 4);
     }
 
-    private sealed record NodeMatch(string MatchKey, DiagramNode Left, DiagramNode Right);
+    private sealed record NodeMatch(string MatchKey, ModelMatchType MatchType, double Score, DiagramNode Left, DiagramNode Right);
 
-    private sealed record EdgeMatch(string MatchKey, DiagramEdge Left, DiagramEdge Right);
+    private sealed record EdgeMatch(string MatchKey, ModelMatchType MatchType, double Score, DiagramEdge Left, DiagramEdge Right);
 }
