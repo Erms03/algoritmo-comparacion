@@ -6,4 +6,5 @@ public sealed record EdgeMergeConflict(
     DiagramEdge? BaseEdge,
     DiagramEdge? LeftEdge,
     DiagramEdge? RightEdge,
+    IReadOnlyCollection<PropertyChange> Differences,
     IReadOnlyCollection<ConflictResolutionOption> Options);

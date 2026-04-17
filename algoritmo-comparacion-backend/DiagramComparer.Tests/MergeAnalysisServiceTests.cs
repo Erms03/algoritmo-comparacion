@@ -55,6 +55,7 @@ public sealed class MergeAnalysisServiceTests
         Assert.True(result.HasConflicts);
         var conflict = Assert.Single(result.NodeConflicts);
         Assert.Contains("modified differently", conflict.Reason);
+        Assert.Contains(conflict.Differences, change => change.PropertyName == "label" && change.LeftValue == "API Gateway" && change.RightValue == "Public API");
         Assert.Contains(conflict.Options, option => option.Strategy == MergeResolutionStrategy.KeepLeft);
         Assert.Contains(conflict.Options, option => option.Strategy == MergeResolutionStrategy.KeepRight);
         Assert.Empty(result.MergedDiagram.Nodes);
@@ -188,6 +189,65 @@ public sealed class MergeAnalysisServiceTests
         Assert.False(result.HasConflicts);
         var mergedEdge = Assert.Single(result.MergedDiagram.Edges);
         Assert.Equal("reads data", mergedEdge.Label);
+    }
+
+    [Fact]
+    public void Analyze_ShouldDescribeEdgeConflictDifferences()
+    {
+        var @base = new NormalizedDiagram
+        {
+            Edges =
+            [
+                new DiagramEdge
+                {
+                    Id = "edge-1",
+                    SourceId = "api",
+                    TargetId = "db",
+                    Type = "Connection",
+                    Label = "reads",
+                    Properties = new Dictionary<string, string?> { ["protocol"] = "http" }
+                }
+            ]
+        };
+
+        var left = new NormalizedDiagram
+        {
+            Edges =
+            [
+                new DiagramEdge
+                {
+                    Id = "edge-1",
+                    SourceId = "api",
+                    TargetId = "db",
+                    Type = "Connection",
+                    Label = "reads async",
+                    Properties = new Dictionary<string, string?> { ["protocol"] = "grpc" }
+                }
+            ]
+        };
+
+        var right = new NormalizedDiagram
+        {
+            Edges =
+            [
+                new DiagramEdge
+                {
+                    Id = "edge-1",
+                    SourceId = "api",
+                    TargetId = "db",
+                    Type = "Connection",
+                    Label = "reads secure",
+                    Properties = new Dictionary<string, string?> { ["protocol"] = "https" }
+                }
+            ]
+        };
+
+        var result = _service.Analyze(@base, left, right);
+
+        Assert.True(result.HasConflicts);
+        var conflict = Assert.Single(result.EdgeConflicts);
+        Assert.Contains(conflict.Differences, change => change.PropertyName == "label" && change.LeftValue == "reads async" && change.RightValue == "reads secure");
+        Assert.Contains(conflict.Differences, change => change.PropertyName == "properties.protocol" && change.LeftValue == "grpc" && change.RightValue == "https");
     }
 
     [Fact]

@@ -170,7 +170,7 @@ public sealed class MergeAnalysisService(IDiagramComparisonService comparisonSer
                 return new NodeResolution(leftNode, null);
             }
 
-            return new NodeResolution(null, new NodeMergeConflict(key, "Concurrent node creation with different content.", baseNode, leftNode, rightNode, BuildNodeOptions(baseNode, leftNode, rightNode, MergeResolutionStrategy.KeepLeft)));
+            return new NodeResolution(null, BuildNodeConflict(key, "Concurrent node creation with different content.", baseNode, leftNode, rightNode, MergeResolutionStrategy.KeepLeft));
         }
 
         if (leftNode is null && rightNode is null)
@@ -181,7 +181,7 @@ public sealed class MergeAnalysisService(IDiagramComparisonService comparisonSer
         if (leftNode is null || rightNode is null)
         {
             var recommended = leftNode is null ? MergeResolutionStrategy.KeepRight : MergeResolutionStrategy.KeepLeft;
-            return new NodeResolution(null, new NodeMergeConflict(key, "Node deleted in one branch and modified in the other.", baseNode, leftNode, rightNode, BuildNodeOptions(baseNode, leftNode, rightNode, recommended)));
+            return new NodeResolution(null, BuildNodeConflict(key, "Node deleted in one branch and modified in the other.", baseNode, leftNode, rightNode, recommended));
         }
 
         if (TryMergeNodeChanges(baseNode, leftNode, rightNode, out var mergedNode))
@@ -189,7 +189,7 @@ public sealed class MergeAnalysisService(IDiagramComparisonService comparisonSer
             return new NodeResolution(mergedNode, null);
         }
 
-        return new NodeResolution(null, new NodeMergeConflict(key, "Node modified differently in both branches.", baseNode, leftNode, rightNode, BuildNodeOptions(baseNode, leftNode, rightNode, MergeResolutionStrategy.KeepLeft)));
+        return new NodeResolution(null, BuildNodeConflict(key, "Node modified differently in both branches.", baseNode, leftNode, rightNode, MergeResolutionStrategy.KeepLeft));
     }
 
     private static EdgeResolution ResolveEdge(DiagramEdge? baseEdge, DiagramEdge? leftEdge, DiagramEdge? rightEdge, string key)
@@ -221,7 +221,7 @@ public sealed class MergeAnalysisService(IDiagramComparisonService comparisonSer
                 return new EdgeResolution(leftEdge, null);
             }
 
-            return new EdgeResolution(null, new EdgeMergeConflict(key, "Concurrent edge creation with different content.", baseEdge, leftEdge, rightEdge, BuildEdgeOptions(baseEdge, leftEdge, rightEdge, MergeResolutionStrategy.KeepLeft)));
+            return new EdgeResolution(null, BuildEdgeConflict(key, "Concurrent edge creation with different content.", baseEdge, leftEdge, rightEdge, MergeResolutionStrategy.KeepLeft));
         }
 
         if (leftEdge is null && rightEdge is null)
@@ -232,7 +232,7 @@ public sealed class MergeAnalysisService(IDiagramComparisonService comparisonSer
         if (leftEdge is null || rightEdge is null)
         {
             var recommended = leftEdge is null ? MergeResolutionStrategy.KeepRight : MergeResolutionStrategy.KeepLeft;
-            return new EdgeResolution(null, new EdgeMergeConflict(key, "Edge deleted in one branch and modified in the other.", baseEdge, leftEdge, rightEdge, BuildEdgeOptions(baseEdge, leftEdge, rightEdge, recommended)));
+            return new EdgeResolution(null, BuildEdgeConflict(key, "Edge deleted in one branch and modified in the other.", baseEdge, leftEdge, rightEdge, recommended));
         }
 
         if (TryMergeEdgeChanges(baseEdge, leftEdge, rightEdge, out var mergedEdge))
@@ -240,8 +240,40 @@ public sealed class MergeAnalysisService(IDiagramComparisonService comparisonSer
             return new EdgeResolution(mergedEdge, null);
         }
 
-        return new EdgeResolution(null, new EdgeMergeConflict(key, "Edge modified differently in both branches.", baseEdge, leftEdge, rightEdge, BuildEdgeOptions(baseEdge, leftEdge, rightEdge, MergeResolutionStrategy.KeepLeft)));
+        return new EdgeResolution(null, BuildEdgeConflict(key, "Edge modified differently in both branches.", baseEdge, leftEdge, rightEdge, MergeResolutionStrategy.KeepLeft));
     }
+
+    private static NodeMergeConflict BuildNodeConflict(
+        string key,
+        string reason,
+        DiagramNode? baseNode,
+        DiagramNode? leftNode,
+        DiagramNode? rightNode,
+        MergeResolutionStrategy recommended) =>
+        new(
+            key,
+            reason,
+            baseNode,
+            leftNode,
+            rightNode,
+            DescribeNodeDifferences(leftNode, rightNode),
+            BuildNodeOptions(baseNode, leftNode, rightNode, recommended));
+
+    private static EdgeMergeConflict BuildEdgeConflict(
+        string key,
+        string reason,
+        DiagramEdge? baseEdge,
+        DiagramEdge? leftEdge,
+        DiagramEdge? rightEdge,
+        MergeResolutionStrategy recommended) =>
+        new(
+            key,
+            reason,
+            baseEdge,
+            leftEdge,
+            rightEdge,
+            DescribeEdgeDifferences(leftEdge, rightEdge),
+            BuildEdgeOptions(baseEdge, leftEdge, rightEdge, recommended));
 
     private static IReadOnlyCollection<ConflictResolutionOption> BuildNodeOptions(
         DiagramNode? baseNode,
@@ -378,6 +410,63 @@ public sealed class MergeAnalysisService(IDiagramComparisonService comparisonSer
         }
 
         return true;
+    }
+
+    private static IReadOnlyCollection<PropertyChange> DescribeNodeDifferences(DiagramNode? leftNode, DiagramNode? rightNode)
+    {
+        var differences = new List<PropertyChange>();
+
+        AddDifference(differences, "id", leftNode?.Id, rightNode?.Id);
+        AddDifference(differences, "type", leftNode?.Type, rightNode?.Type);
+        AddDifference(differences, "label", leftNode?.Label, rightNode?.Label);
+        AddDictionaryDifferences(differences, leftNode?.Properties, rightNode?.Properties);
+
+        return differences;
+    }
+
+    private static IReadOnlyCollection<PropertyChange> DescribeEdgeDifferences(DiagramEdge? leftEdge, DiagramEdge? rightEdge)
+    {
+        var differences = new List<PropertyChange>();
+
+        AddDifference(differences, "id", leftEdge?.Id, rightEdge?.Id);
+        AddDifference(differences, "sourceId", leftEdge?.SourceId, rightEdge?.SourceId);
+        AddDifference(differences, "targetId", leftEdge?.TargetId, rightEdge?.TargetId);
+        AddDifference(differences, "type", leftEdge?.Type, rightEdge?.Type);
+        AddDifference(differences, "label", leftEdge?.Label, rightEdge?.Label);
+        AddDictionaryDifferences(differences, leftEdge?.Properties, rightEdge?.Properties);
+
+        return differences;
+    }
+
+    private static void AddDictionaryDifferences(
+        ICollection<PropertyChange> differences,
+        IReadOnlyDictionary<string, string?>? leftProperties,
+        IReadOnlyDictionary<string, string?>? rightProperties)
+    {
+        var left = leftProperties ?? new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        var right = rightProperties ?? new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        var keys = left.Keys.Concat(right.Keys).Distinct(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var key in keys)
+        {
+            left.TryGetValue(key, out var leftValue);
+            right.TryGetValue(key, out var rightValue);
+            AddDifference(differences, $"properties.{key}", leftValue, rightValue);
+        }
+    }
+
+    private static void AddDifference(
+        ICollection<PropertyChange> differences,
+        string propertyName,
+        string? leftValue,
+        string? rightValue)
+    {
+        if (string.Equals(leftValue, rightValue, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        differences.Add(new PropertyChange(propertyName, leftValue, rightValue));
     }
 
     private static bool TryMergeNodeChanges(

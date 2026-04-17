@@ -6,4 +6,5 @@ public sealed record NodeMergeConflict(
     DiagramNode? BaseNode,
     DiagramNode? LeftNode,
     DiagramNode? RightNode,
+    IReadOnlyCollection<PropertyChange> Differences,
     IReadOnlyCollection<ConflictResolutionOption> Options);
