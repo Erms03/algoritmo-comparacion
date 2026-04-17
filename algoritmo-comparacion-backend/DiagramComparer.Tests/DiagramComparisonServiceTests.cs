@@ -100,4 +100,78 @@ public sealed class DiagramComparisonServiceTests
         Assert.Empty(result.AddedEdges);
         Assert.Empty(result.ModifiedEdges);
     }
+
+    [Fact]
+    public void Compare_ShouldTreatAnonymousRenamedNodeAsModified_WhenSemanticEvidenceIsStrong()
+    {
+        var left = new NormalizedDiagram
+        {
+            Nodes =
+            [
+                new DiagramNode
+                {
+                    Type = "Service",
+                    Label = "Auth",
+                    Properties = new Dictionary<string, string?> { ["Role"] = "Gateway" }
+                }
+            ]
+        };
+
+        var right = new NormalizedDiagram
+        {
+            Nodes =
+            [
+                new DiagramNode
+                {
+                    Type = "Service",
+                    Label = "Authentication",
+                    Properties = new Dictionary<string, string?> { ["Role"] = "Gateway" }
+                }
+            ]
+        };
+
+        var result = _service.Compare(left, right);
+
+        Assert.Empty(result.AddedNodes);
+        Assert.Empty(result.RemovedNodes);
+        var modifiedNode = Assert.Single(result.ModifiedNodes);
+        Assert.Contains("node:semantic:", modifiedNode.MatchKey);
+        Assert.Contains(modifiedNode.Changes, change => change.PropertyName == "Label");
+    }
+
+    [Fact]
+    public void Compare_ShouldKeepAnonymousNodesSeparated_WhenSemanticEvidenceIsWeak()
+    {
+        var left = new NormalizedDiagram
+        {
+            Nodes =
+            [
+                new DiagramNode
+                {
+                    Type = "Service",
+                    Label = "Billing",
+                    Properties = new Dictionary<string, string?> { ["Role"] = "Payments" }
+                }
+            ]
+        };
+
+        var right = new NormalizedDiagram
+        {
+            Nodes =
+            [
+                new DiagramNode
+                {
+                    Type = "Service",
+                    Label = "Notifications",
+                    Properties = new Dictionary<string, string?> { ["Role"] = "Messaging" }
+                }
+            ]
+        };
+
+        var result = _service.Compare(left, right);
+
+        Assert.Single(result.AddedNodes);
+        Assert.Single(result.RemovedNodes);
+        Assert.Empty(result.ModifiedNodes);
+    }
 }
