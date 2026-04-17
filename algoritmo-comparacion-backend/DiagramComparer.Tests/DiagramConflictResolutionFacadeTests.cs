@@ -88,4 +88,53 @@ public sealed class DiagramConflictResolutionFacadeTests
         var exception = Assert.Throws<UnsupportedDiagramFormatException>(action);
         Assert.Equal("bpmn", exception.Format);
     }
+
+    [Fact]
+    public void ResolveRawUsingRecommendations_ShouldNormalizeAndApplySuggestedChoice()
+    {
+        const string baseContent = """
+            {
+              "diagramId": "base",
+              "nodes": [
+                {
+                  "id": "api",
+                  "type": "service",
+                  "label": "API"
+                }
+              ],
+              "edges": []
+            }
+            """;
+
+        const string leftContent = """
+            {
+              "diagramId": "left",
+              "nodes": [],
+              "edges": []
+            }
+            """;
+
+        const string rightContent = """
+            {
+              "diagramId": "right",
+              "nodes": [
+                {
+                  "id": "api",
+                  "type": "service",
+                  "label": "Public API"
+                }
+              ],
+              "edges": []
+            }
+            """;
+
+        var result = _facade.ResolveUsingRecommendations(
+            new RawDiagramInput { Format = "normalized-json", Content = baseContent },
+            new RawDiagramInput { Format = "normalized-json", Content = leftContent },
+            new RawDiagramInput { Format = "normalized-json", Content = rightContent });
+
+        Assert.True(result.IsFullyResolved);
+        var node = Assert.Single(result.ResolvedDiagram.Nodes);
+        Assert.Equal("Public API", node.Label);
+    }
 }

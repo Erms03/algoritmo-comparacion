@@ -17,4 +17,14 @@ public interface IDiagramConflictResolutionFacade
         RawDiagramInput right,
         IReadOnlyCollection<ConflictResolutionChoice> nodeChoices,
         IReadOnlyCollection<ConflictResolutionChoice> edgeChoices);
+
+    DiagramMergeResolutionResult ResolveUsingRecommendations(
+        NormalizedDiagram @base,
+        NormalizedDiagram left,
+        NormalizedDiagram right);
+
+    DiagramMergeResolutionResult ResolveUsingRecommendations(
+        RawDiagramInput @base,
+        RawDiagramInput left,
+        RawDiagramInput right);
 }

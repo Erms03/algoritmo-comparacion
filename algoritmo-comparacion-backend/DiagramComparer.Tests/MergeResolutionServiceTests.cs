@@ -62,4 +62,31 @@ public sealed class MergeResolutionServiceTests
         Assert.False(result.IsFullyResolved);
         Assert.Single(result.RemainingNodeConflicts);
     }
+
+    [Fact]
+    public void ResolveUsingRecommendations_ShouldApplyRecommendedConflictChoices()
+    {
+        var @base = new NormalizedDiagram
+        {
+            Nodes = [new DiagramNode { Id = "api", Type = "Service", Label = "API" }]
+        };
+
+        var left = new NormalizedDiagram
+        {
+            Nodes = []
+        };
+
+        var right = new NormalizedDiagram
+        {
+            Nodes = [new DiagramNode { Id = "api", Type = "Service", Label = "Public API" }]
+        };
+
+        var result = _service.ResolveUsingRecommendations(@base, left, right);
+
+        Assert.True(result.IsFullyResolved);
+        var resolvedNode = Assert.Single(result.ResolvedDiagram.Nodes);
+        Assert.Equal("Public API", resolvedNode.Label);
+        var applied = Assert.Single(result.AppliedNodeResolutions);
+        Assert.Equal(MergeResolutionStrategy.KeepRight, applied.Strategy);
+    }
 }

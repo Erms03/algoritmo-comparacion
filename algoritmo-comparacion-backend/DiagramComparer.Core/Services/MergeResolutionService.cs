@@ -16,6 +16,31 @@ public sealed class MergeResolutionService(IMergeAnalysisService mergeAnalysisSe
         ArgumentNullException.ThrowIfNull(right);
 
         var analysis = mergeAnalysisService.Analyze(@base, left, right);
+        return Resolve(analysis, nodeChoices, edgeChoices);
+    }
+
+    public DiagramMergeResolutionResult ResolveUsingRecommendations(
+        NormalizedDiagram @base,
+        NormalizedDiagram left,
+        NormalizedDiagram right)
+    {
+        ArgumentNullException.ThrowIfNull(@base);
+        ArgumentNullException.ThrowIfNull(left);
+        ArgumentNullException.ThrowIfNull(right);
+
+        var analysis = mergeAnalysisService.Analyze(@base, left, right);
+        var nodeChoices = BuildRecommendedChoices(analysis.NodeConflicts);
+        var edgeChoices = BuildRecommendedChoices(analysis.EdgeConflicts);
+
+        return Resolve(analysis, nodeChoices, edgeChoices);
+    }
+
+    private static DiagramMergeResolutionResult Resolve(
+        DiagramMergeAnalysisResult analysis,
+        IReadOnlyCollection<ConflictResolutionChoice> nodeChoices,
+        IReadOnlyCollection<ConflictResolutionChoice> edgeChoices)
+    {
+        ArgumentNullException.ThrowIfNull(analysis);
 
         var resolvedNodes = analysis.MergedDiagram.Nodes.ToList();
         var resolvedEdges = analysis.MergedDiagram.Edges.ToList();
@@ -76,6 +101,24 @@ public sealed class MergeResolutionService(IMergeAnalysisService mergeAnalysisSe
             RemainingEdgeConflicts = remainingEdgeConflicts
         };
     }
+
+    private static IReadOnlyCollection<ConflictResolutionChoice> BuildRecommendedChoices(
+        IEnumerable<NodeMergeConflict> conflicts) =>
+        conflicts
+            .SelectMany(conflict => conflict.Options
+                .Where(option => option.IsRecommended)
+                .Take(1)
+                .Select(option => new ConflictResolutionChoice(conflict.ElementKey, option.Strategy)))
+            .ToArray();
+
+    private static IReadOnlyCollection<ConflictResolutionChoice> BuildRecommendedChoices(
+        IEnumerable<EdgeMergeConflict> conflicts) =>
+        conflicts
+            .SelectMany(conflict => conflict.Options
+                .Where(option => option.IsRecommended)
+                .Take(1)
+                .Select(option => new ConflictResolutionChoice(conflict.ElementKey, option.Strategy)))
+            .ToArray();
 
     private static DiagramNode? ApplyNodeChoice(NodeMergeConflict conflict, MergeResolutionStrategy strategy) =>
         strategy switch

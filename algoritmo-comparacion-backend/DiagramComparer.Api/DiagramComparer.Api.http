@@ -212,6 +212,61 @@ Content-Type: application/json
 
 ###
 
+POST {{DiagramComparer.Api_HostAddress}}/api/merge/resolve/recommended
+Content-Type: application/json
+
+{
+  "base": {
+    "diagramId": "base",
+    "nodes": [
+      {
+        "id": "api",
+        "type": "service",
+        "label": "API"
+      }
+    ],
+    "edges": []
+  },
+  "left": {
+    "diagramId": "left",
+    "nodes": [],
+    "edges": []
+  },
+  "right": {
+    "diagramId": "right",
+    "nodes": [
+      {
+        "id": "api",
+        "type": "service",
+        "label": "Public API"
+      }
+    ],
+    "edges": []
+  }
+}
+
+###
+
+POST {{DiagramComparer.Api_HostAddress}}/api/merge/raw/resolve/recommended
+Content-Type: application/json
+
+{
+  "base": {
+    "format": "normalized-json",
+    "content": "{\n  \"diagramId\": \"base\",\n  \"nodes\": [\n    {\n      \"id\": \"api\",\n      \"type\": \"service\",\n      \"label\": \"API\"\n    }\n  ],\n  \"edges\": []\n}"
+  },
+  "left": {
+    "format": "normalized-json",
+    "content": "{\n  \"diagramId\": \"left\",\n  \"nodes\": [],\n  \"edges\": []\n}"
+  },
+  "right": {
+    "format": "normalized-json",
+    "content": "{\n  \"diagramId\": \"right\",\n  \"nodes\": [\n    {\n      \"id\": \"api\",\n      \"type\": \"service\",\n      \"label\": \"Public API\"\n    }\n  ],\n  \"edges\": []\n}"
+  }
+}
+
+###
+
 POST {{DiagramComparer.Api_HostAddress}}/api/compare/raw
 Content-Type: application/json
 

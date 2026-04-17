@@ -10,4 +10,9 @@ public interface IMergeResolutionService
         NormalizedDiagram right,
         IReadOnlyCollection<ConflictResolutionChoice> nodeChoices,
         IReadOnlyCollection<ConflictResolutionChoice> edgeChoices);
+
+    DiagramMergeResolutionResult ResolveUsingRecommendations(
+        NormalizedDiagram @base,
+        NormalizedDiagram left,
+        NormalizedDiagram right);
 }
