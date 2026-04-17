@@ -174,4 +174,103 @@ public sealed class DiagramComparisonServiceTests
         Assert.Single(result.RemovedNodes);
         Assert.Empty(result.ModifiedNodes);
     }
+
+    [Fact]
+    public void Compare_ShouldTreatConnectedEdgeAsModified_WhenEndpointsAreSemanticallyMatched()
+    {
+        var left = new NormalizedDiagram
+        {
+            Nodes =
+            [
+                new DiagramNode { Id = "n1", Type = "Service", Label = "Auth", Properties = new Dictionary<string, string?> { ["Role"] = "Gateway" } },
+                new DiagramNode { Id = "n2", Type = "Database", Label = "UsersDb", Properties = new Dictionary<string, string?> { ["Engine"] = "MongoDB" } }
+            ],
+            Edges =
+            [
+                new DiagramEdge
+                {
+                    SourceId = "n1",
+                    TargetId = "n2",
+                    Type = "Connection",
+                    Label = "Reads"
+                }
+            ]
+        };
+
+        var right = new NormalizedDiagram
+        {
+            Nodes =
+            [
+                new DiagramNode { Id = "m1", Type = "Service", Label = "Authentication", Properties = new Dictionary<string, string?> { ["Role"] = "Gateway" } },
+                new DiagramNode { Id = "m2", Type = "Database", Label = "UserStore", Properties = new Dictionary<string, string?> { ["Engine"] = "MongoDB" } }
+            ],
+            Edges =
+            [
+                new DiagramEdge
+                {
+                    SourceId = "m1",
+                    TargetId = "m2",
+                    Type = "Connection",
+                    Label = "Reads data"
+                }
+            ]
+        };
+
+        var result = _service.Compare(left, right);
+
+        Assert.Empty(result.AddedEdges);
+        Assert.Empty(result.RemovedEdges);
+        var modifiedEdge = Assert.Single(result.ModifiedEdges);
+        Assert.Contains("edge:semantic:", modifiedEdge.MatchKey);
+        Assert.Contains(modifiedEdge.Changes, change => change.PropertyName == "Label");
+    }
+
+    [Fact]
+    public void Compare_ShouldKeepEdgesSeparated_WhenTopologyDoesNotMatch()
+    {
+        var left = new NormalizedDiagram
+        {
+            Nodes =
+            [
+                new DiagramNode { Id = "n1", Type = "Service", Label = "Auth" },
+                new DiagramNode { Id = "n2", Type = "Database", Label = "UsersDb" }
+            ],
+            Edges =
+            [
+                new DiagramEdge
+                {
+                    SourceId = "n1",
+                    TargetId = "n2",
+                    Type = "Connection",
+                    Label = "Reads"
+                }
+            ]
+        };
+
+        var right = new NormalizedDiagram
+        {
+            Nodes =
+            [
+                new DiagramNode { Id = "m1", Type = "Service", Label = "Auth" },
+                new DiagramNode { Id = "m2", Type = "Database", Label = "UsersDb" },
+                new DiagramNode { Id = "m3", Type = "Queue", Label = "AuditQueue" }
+            ],
+            Edges =
+            [
+                new DiagramEdge
+                {
+                    SourceId = "m1",
+                    TargetId = "m3",
+                    Type = "Connection",
+                    Label = "Reads"
+                }
+            ]
+        };
+
+        var result = _service.Compare(left, right);
+
+        Assert.Single(result.AddedEdges);
+        Assert.Single(result.RemovedEdges);
+        Assert.Empty(result.ModifiedEdges);
+    }
 }

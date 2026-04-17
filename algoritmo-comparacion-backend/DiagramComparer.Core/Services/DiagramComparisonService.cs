@@ -12,10 +12,7 @@ public sealed class DiagramComparisonService : IDiagramComparisonService
         ArgumentNullException.ThrowIfNull(right);
 
         var nodeMatches = MatchNodes(left, right);
-        var leftNodes = nodeMatches.ToDictionary(match => match.MatchKey, match => match.Left, StringComparer.OrdinalIgnoreCase);
-        var rightNodes = nodeMatches.ToDictionary(match => match.MatchKey, match => match.Right, StringComparer.OrdinalIgnoreCase);
-        var leftEdges = left.Edges.ToDictionary(GetEdgeMatchKey, StringComparer.OrdinalIgnoreCase);
-        var rightEdges = right.Edges.ToDictionary(GetEdgeMatchKey, StringComparer.OrdinalIgnoreCase);
+        var edgeMatches = MatchEdges(left, right, nodeMatches);
 
         var addedNodes = right.Nodes
             .Except(nodeMatches.Select(match => match.Right))
@@ -33,23 +30,20 @@ public sealed class DiagramComparisonService : IDiagramComparisonService
             .Select(entry => new ModifiedNode(entry.MatchKey, entry.Left, entry.Right, entry.Changes))
             .ToArray();
 
-        var addedEdges = rightEdges
-            .Where(entry => !leftEdges.ContainsKey(entry.Key))
-            .Select(entry => entry.Value)
+        var addedEdges = right.Edges
+            .Except(edgeMatches.Select(match => match.Right))
             .OrderBy(edge => edge.Id, StringComparer.OrdinalIgnoreCase)
             .ToArray();
 
-        var removedEdges = leftEdges
-            .Where(entry => !rightEdges.ContainsKey(entry.Key))
-            .Select(entry => entry.Value)
+        var removedEdges = left.Edges
+            .Except(edgeMatches.Select(match => match.Left))
             .OrderBy(edge => edge.Id, StringComparer.OrdinalIgnoreCase)
             .ToArray();
 
-        var modifiedEdges = leftEdges.Keys
-            .Intersect(rightEdges.Keys, StringComparer.OrdinalIgnoreCase)
-            .Select(key => new { Key = key, Changes = GetEdgeChanges(leftEdges[key], rightEdges[key]) })
+        var modifiedEdges = edgeMatches
+            .Select(match => new { match.MatchKey, match.Left, match.Right, Changes = GetEdgeChanges(match.Left, match.Right) })
             .Where(entry => entry.Changes.Count > 0)
-            .Select(entry => new ModifiedEdge(entry.Key, leftEdges[entry.Key], rightEdges[entry.Key], entry.Changes))
+            .Select(entry => new ModifiedEdge(entry.MatchKey, entry.Left, entry.Right, entry.Changes))
             .ToArray();
 
         return new DiagramComparisonResult
@@ -119,6 +113,66 @@ public sealed class DiagramComparisonService : IDiagramComparisonService
         return matches;
     }
 
+    private static IReadOnlyCollection<EdgeMatch> MatchEdges(
+        NormalizedDiagram left,
+        NormalizedDiagram right,
+        IReadOnlyCollection<NodeMatch> nodeMatches)
+    {
+        var matches = new List<EdgeMatch>();
+
+        var leftById = left.Edges
+            .Where(edge => !string.IsNullOrWhiteSpace(edge.Id))
+            .GroupBy(edge => edge.Id.Trim(), StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
+
+        var rightById = right.Edges
+            .Where(edge => !string.IsNullOrWhiteSpace(edge.Id))
+            .GroupBy(edge => edge.Id.Trim(), StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
+
+        foreach (var edgeId in leftById.Keys.Intersect(rightById.Keys, StringComparer.OrdinalIgnoreCase))
+        {
+            matches.Add(new EdgeMatch($"edge:id:{edgeId}", leftById[edgeId], rightById[edgeId]));
+        }
+
+        var matchedLeftEdges = matches.Select(match => match.Left).ToHashSet();
+        var matchedRightEdges = matches.Select(match => match.Right).ToHashSet();
+
+        var unmatchedLeftEdges = left.Edges
+            .Where(edge => !matchedLeftEdges.Contains(edge))
+            .ToList();
+
+        var unmatchedRightEdges = right.Edges
+            .Where(edge => !matchedRightEdges.Contains(edge))
+            .ToList();
+
+        var nodeIdMappings = BuildNodeIdMappings(nodeMatches);
+
+        foreach (var leftEdge in unmatchedLeftEdges)
+        {
+            var candidate = unmatchedRightEdges
+                .Select(rightEdge => new
+                {
+                    Edge = rightEdge,
+                    Score = CalculateSemanticEdgeSimilarity(leftEdge, rightEdge, nodeIdMappings)
+                })
+                .Where(entry => entry.Score >= 0.70d)
+                .OrderByDescending(entry => entry.Score)
+                .ThenBy(entry => entry.Edge.Label, StringComparer.OrdinalIgnoreCase)
+                .FirstOrDefault();
+
+            if (candidate is null)
+            {
+                continue;
+            }
+
+            matches.Add(new EdgeMatch(GetSemanticEdgeMatchKey(leftEdge, candidate.Edge), leftEdge, candidate.Edge));
+            unmatchedRightEdges.Remove(candidate.Edge);
+        }
+
+        return matches;
+    }
+
     private static string GetNodeMatchKey(DiagramNode node)
     {
         if (!string.IsNullOrWhiteSpace(node.Id))
@@ -144,6 +198,13 @@ public sealed class DiagramComparisonService : IDiagramComparisonService
         var leftDescriptor = $"{left.Type.Trim()}|{left.Label?.Trim()}";
         var rightDescriptor = $"{right.Type.Trim()}|{right.Label?.Trim()}";
         return $"node:semantic:{leftDescriptor}->{rightDescriptor}";
+    }
+
+    private static string GetSemanticEdgeMatchKey(DiagramEdge left, DiagramEdge right)
+    {
+        var leftDescriptor = $"{left.SourceId.Trim()}|{left.TargetId.Trim()}|{left.Type.Trim()}|{left.Label?.Trim()}";
+        var rightDescriptor = $"{right.SourceId.Trim()}|{right.TargetId.Trim()}|{right.Type.Trim()}|{right.Label?.Trim()}";
+        return $"edge:semantic:{leftDescriptor}->{rightDescriptor}";
     }
 
     private static List<PropertyChange> GetNodeChanges(DiagramNode left, DiagramNode right)
@@ -215,6 +276,89 @@ public sealed class DiagramComparisonService : IDiagramComparisonService
         var degreeSimilarity = CalculateDegreeSimilarity(leftDiagram, leftNode, rightDiagram, rightNode);
 
         return Math.Round((labelSimilarity * 0.55d) + (propertySimilarity * 0.30d) + (degreeSimilarity * 0.15d), 4);
+    }
+
+    private static Dictionary<string, string> BuildNodeIdMappings(IReadOnlyCollection<NodeMatch> nodeMatches)
+    {
+        var mappings = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var match in nodeMatches)
+        {
+            if (!string.IsNullOrWhiteSpace(match.Left.Id) && !string.IsNullOrWhiteSpace(match.Right.Id))
+            {
+                mappings[match.Left.Id.Trim()] = match.Right.Id.Trim();
+            }
+        }
+
+        return mappings;
+    }
+
+    private static double CalculateSemanticEdgeSimilarity(
+        DiagramEdge leftEdge,
+        DiagramEdge rightEdge,
+        IReadOnlyDictionary<string, string> nodeIdMappings)
+    {
+        if (!string.Equals(leftEdge.Type, rightEdge.Type, StringComparison.OrdinalIgnoreCase))
+        {
+            return 0d;
+        }
+
+        var topologySimilarity = CalculateTopologySimilarity(leftEdge, rightEdge, nodeIdMappings);
+        if (topologySimilarity <= 0d)
+        {
+            return 0d;
+        }
+
+        var labelSimilarity = CalculateLabelSimilarity(leftEdge.Label, rightEdge.Label);
+        var propertySimilarity = CalculatePropertySimilarity(leftEdge.Properties, rightEdge.Properties);
+
+        return Math.Round((topologySimilarity * 0.60d) + (labelSimilarity * 0.20d) + (propertySimilarity * 0.20d), 4);
+    }
+
+    private static double CalculateTopologySimilarity(
+        DiagramEdge leftEdge,
+        DiagramEdge rightEdge,
+        IReadOnlyDictionary<string, string> nodeIdMappings)
+    {
+        var expectedSourceId = ResolveMappedNodeId(leftEdge.SourceId, nodeIdMappings);
+        var expectedTargetId = ResolveMappedNodeId(leftEdge.TargetId, nodeIdMappings);
+
+        var directMatch =
+            string.Equals(expectedSourceId, rightEdge.SourceId, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(expectedTargetId, rightEdge.TargetId, StringComparison.OrdinalIgnoreCase);
+
+        if (directMatch)
+        {
+            return 1d;
+        }
+
+        var partialMatches = 0;
+
+        if (!string.IsNullOrWhiteSpace(expectedSourceId) &&
+            string.Equals(expectedSourceId, rightEdge.SourceId, StringComparison.OrdinalIgnoreCase))
+        {
+            partialMatches++;
+        }
+
+        if (!string.IsNullOrWhiteSpace(expectedTargetId) &&
+            string.Equals(expectedTargetId, rightEdge.TargetId, StringComparison.OrdinalIgnoreCase))
+        {
+            partialMatches++;
+        }
+
+        return partialMatches / 2d;
+    }
+
+    private static string ResolveMappedNodeId(string nodeId, IReadOnlyDictionary<string, string> nodeIdMappings)
+    {
+        if (string.IsNullOrWhiteSpace(nodeId))
+        {
+            return string.Empty;
+        }
+
+        return nodeIdMappings.TryGetValue(nodeId.Trim(), out var mappedId)
+            ? mappedId
+            : nodeId.Trim();
     }
 
     private static double CalculateLabelSimilarity(string? leftLabel, string? rightLabel)
@@ -369,4 +513,6 @@ public sealed class DiagramComparisonService : IDiagramComparisonService
     }
 
     private sealed record NodeMatch(string MatchKey, DiagramNode Left, DiagramNode Right);
+
+    private sealed record EdgeMatch(string MatchKey, DiagramEdge Left, DiagramEdge Right);
 }
