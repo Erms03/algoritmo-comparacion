@@ -3,9 +3,15 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { analyzeMerge, compare, getHistoryEntry, listHistory, resolveMerge, resolveMergeRecommended } from "./api";
 import type {
+  ConflictResolutionOption,
   DiagramComparisonResult,
+  DiagramEdge,
   DiagramMergeAnalysisResult,
   DiagramMergeResolutionResult,
+  DiagramNode,
+  EdgeMergeConflict,
+  NodeMergeConflict,
+  PropertyChange,
   ViewMode,
 } from "./types";
 
@@ -86,6 +92,16 @@ type HistoryFilterValues = {
   operationType: string;
 };
 
+type ConflictSelection =
+  | { kind: "node"; index: number }
+  | { kind: "edge"; index: number }
+  | null;
+
+type CompareSelection =
+  | { kind: "node"; index: number }
+  | { kind: "edge"; index: number }
+  | null;
+
 function App() {
   const queryClient = useQueryClient();
   const [view, setView] = useState<ViewMode>("compare");
@@ -96,23 +112,19 @@ function App() {
   const [mergeResolutionResult, setMergeResolutionResult] = useState<DiagramMergeResolutionResult | null>(null);
   const [selectedHistoryId, setSelectedHistoryId] = useState<string | null>(null);
   const [appliedHistoryFilter, setAppliedHistoryFilter] = useState("");
+  const [selectedConflict, setSelectedConflict] = useState<ConflictSelection>(null);
+  const [selectedCompareChange, setSelectedCompareChange] = useState<CompareSelection>(null);
 
   const compareForm = useForm<JsonFormValues>({
-    defaultValues: {
-      payload: compareSeed,
-    },
+    defaultValues: { payload: compareSeed },
   });
 
   const mergeForm = useForm<JsonFormValues>({
-    defaultValues: {
-      payload: mergeSeed,
-    },
+    defaultValues: { payload: mergeSeed },
   });
 
   const historyFilterForm = useForm<HistoryFilterValues>({
-    defaultValues: {
-      operationType: "",
-    },
+    defaultValues: { operationType: "" },
   });
 
   const historyQuery = useQuery({
@@ -134,8 +146,10 @@ function App() {
     },
     onSuccess: async (result) => {
       setCompareResult(result);
+      setSelectedCompareChange(initialCompareSelection(result));
       setMergeAnalysisResult(null);
       setMergeResolutionResult(null);
+      setSelectedConflict(null);
       setView("compare");
       setStatus("Comparison completed");
       await queryClient.invalidateQueries({ queryKey: ["history"] });
@@ -152,6 +166,7 @@ function App() {
     onSuccess: async (result) => {
       setMergeAnalysisResult(result);
       setMergeResolutionResult(null);
+      setSelectedConflict(initialConflictSelection(result));
       setView("merge");
       setStatus("Merge analysis completed");
       await queryClient.invalidateQueries({ queryKey: ["history"] });
@@ -168,6 +183,7 @@ function App() {
     onSuccess: async (result) => {
       setMergeResolutionResult(result);
       setMergeAnalysisResult(null);
+      setSelectedConflict(initialConflictSelection(result));
       setView("merge");
       setStatus("Manual merge resolution completed");
       await queryClient.invalidateQueries({ queryKey: ["history"] });
@@ -184,6 +200,7 @@ function App() {
     onSuccess: async (result) => {
       setMergeResolutionResult(result);
       setMergeAnalysisResult(null);
+      setSelectedConflict(initialConflictSelection(result));
       setView("merge");
       setStatus("Recommended merge resolution completed");
       await queryClient.invalidateQueries({ queryKey: ["history"] });
@@ -198,14 +215,23 @@ function App() {
     mergeRecommendedMutation.isPending ||
     historyQuery.isFetching;
 
+  const historyItems = historyQuery.data ?? [];
+  const selectedHistoryEntry = selectedHistoryQuery.data ?? null;
+
+  const compareChanges = useMemo(() => collectCompareChanges(compareResult), [compareResult]);
+  const selectedCompareItem = selectCompareChange(compareChanges, selectedCompareChange);
+  const mergeConflicts = useMemo(() => collectMergeConflicts(mergeAnalysisResult, mergeResolutionResult), [mergeAnalysisResult, mergeResolutionResult]);
+  const selectedMergeConflict = selectMergeConflict(mergeConflicts, selectedConflict);
+  const currentMergeSummary = mergeResolutionResult ?? mergeAnalysisResult;
+
   const heroSummary = useMemo(() => {
     if (compareResult) {
-      return `Similarity ${(compareResult.similarityScore * 100).toFixed(0)}% with ${compareResult.modifiedNodes.length} modified nodes.`;
+      return `Similarity ${(compareResult.similarityScore * 100).toFixed(0)}% with ${compareResult.modifiedNodes.length} modified nodes and ${compareResult.modifiedEdges.length} modified edges.`;
     }
 
     if (mergeResolutionResult) {
       return mergeResolutionResult.isFullyResolved
-        ? `Merge resolved with ${mergeResolutionResult.appliedNodeResolutions.length + mergeResolutionResult.appliedEdgeResolutions.length} decisions.`
+        ? `Merge resolved with ${mergeResolutionResult.appliedNodeResolutions.length + mergeResolutionResult.appliedEdgeResolutions.length} applied decisions.`
         : `Merge still has ${mergeResolutionResult.remainingNodeConflicts.length + mergeResolutionResult.remainingEdgeConflicts.length} pending conflicts.`;
     }
 
@@ -215,7 +241,7 @@ function App() {
         : "Merge analysis can be applied without conflicts.";
     }
 
-    return "Open a payload, inspect changes, and keep the timeline under control.";
+    return "Track diagram changes, inspect semantic diffs, and resolve merge conflicts like an IDE.";
   }, [compareResult, mergeAnalysisResult, mergeResolutionResult]);
 
   function handleMutationError(reason: unknown) {
@@ -242,15 +268,11 @@ function App() {
   function applyHistoryFilter(values: HistoryFilterValues) {
     setAppliedHistoryFilter(values.operationType.trim());
     setSelectedHistoryId(null);
-    void queryClient.invalidateQueries({ queryKey: ["history"] });
   }
 
   function parseJson(value: string): unknown {
     return JSON.parse(value) as unknown;
   }
-
-  const historyItems = historyQuery.data ?? [];
-  const selectedHistoryEntry = selectedHistoryQuery.data ?? null;
 
   return (
     <div className="min-h-screen bg-transparent text-slate-100">
@@ -338,7 +360,7 @@ function App() {
 
         <main className="p-4">
           {view === "compare" && (
-            <div className="grid min-h-[calc(100vh-2rem)] grid-cols-1 gap-4 2xl:grid-cols-[minmax(0,1.05fr)_minmax(360px,0.95fr)]">
+            <div className="grid min-h-[calc(100vh-2rem)] grid-cols-1 gap-4 2xl:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)]">
               <section className="flex min-w-0 flex-col gap-4 rounded-[28px] border border-white/10 bg-slate-950/80 p-4 shadow-2xl shadow-black/20">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <h2 className="text-lg font-semibold text-slate-50">Comparison Payload</h2>
@@ -370,7 +392,7 @@ function App() {
 
               <section className="flex min-w-0 flex-col gap-4 rounded-[28px] border border-white/10 bg-slate-950/80 p-4 shadow-2xl shadow-black/20">
                 <div className="flex items-center justify-between gap-3">
-                  <h2 className="text-lg font-semibold text-slate-50">Inspection</h2>
+                  <h2 className="text-lg font-semibold text-slate-50">Change Explorer</h2>
                 </div>
 
                 {compareResult ? (
@@ -382,9 +404,69 @@ function App() {
                       <Metric label="Removed Nodes" value={String(compareResult.removedNodes.length)} />
                     </div>
 
-                    <pre className="min-h-[420px] flex-1 overflow-auto rounded-[24px] border border-white/6 bg-slate-950/90 p-4 text-sm text-slate-200">
-                      {JSON.stringify(compareResult, null, 2)}
-                    </pre>
+                    <div className="grid min-h-[420px] grid-cols-1 gap-4 xl:grid-cols-[300px_minmax(0,1fr)]">
+                      <div className="space-y-3 overflow-auto rounded-[24px] border border-white/10 bg-slate-950/70 p-3">
+                        <ChangeListSection title="Modified Nodes" count={compareResult.modifiedNodes.length}>
+                          {compareResult.modifiedNodes.map((item, index) => (
+                            <SelectableRow
+                              key={item.matchKey}
+                              active={selectedCompareChange?.kind === "node" && selectedCompareChange.index === index}
+                              onClick={() => setSelectedCompareChange({ kind: "node", index })}
+                              title={item.right.label ?? item.right.id}
+                              subtitle={`${item.changes.length} field changes`}
+                              badge={item.matchType}
+                            />
+                          ))}
+                        </ChangeListSection>
+
+                        <ChangeListSection title="Modified Edges" count={compareResult.modifiedEdges.length}>
+                          {compareResult.modifiedEdges.map((item, index) => (
+                            <SelectableRow
+                              key={item.matchKey}
+                              active={selectedCompareChange?.kind === "edge" && selectedCompareChange.index === index}
+                              onClick={() => setSelectedCompareChange({ kind: "edge", index })}
+                              title={item.right.label ?? `${item.right.sourceId} → ${item.right.targetId}`}
+                              subtitle={`${item.changes.length} field changes`}
+                              badge={item.matchType}
+                            />
+                          ))}
+                        </ChangeListSection>
+
+                        <ChangeListSection title="Added Nodes" count={compareResult.addedNodes.length}>
+                          {compareResult.addedNodes.map((item) => (
+                            <SimpleEntityRow key={item.id} title={item.label ?? item.id} subtitle={item.type} tone="green" />
+                          ))}
+                        </ChangeListSection>
+
+                        <ChangeListSection title="Removed Nodes" count={compareResult.removedNodes.length}>
+                          {compareResult.removedNodes.map((item) => (
+                            <SimpleEntityRow key={item.id} title={item.label ?? item.id} subtitle={item.type} tone="rose" />
+                          ))}
+                        </ChangeListSection>
+                      </div>
+
+                      <div className="min-w-0 rounded-[24px] border border-white/10 bg-slate-950/70 p-4">
+                        {selectedCompareItem ? (
+                          <DiffInspector
+                            title={getCompareItemTitle(selectedCompareItem)}
+                            subtitle={`Match ${selectedCompareItem.matchType} • score ${selectedCompareItem.score.toFixed(2)}`}
+                            left={selectedCompareItem.left}
+                            right={selectedCompareItem.right}
+                            changes={selectedCompareItem.changes}
+                          />
+                        ) : (
+                          <EmptyState
+                            title="No modified element selected"
+                            body="Run a comparison and choose a modified node or edge to inspect the semantic diff side by side."
+                          />
+                        )}
+                      </div>
+                    </div>
+
+                    <details className="rounded-[24px] border border-white/10 bg-slate-950/60 p-4">
+                      <summary className="cursor-pointer text-sm font-semibold text-slate-200">Raw response</summary>
+                      <pre className="mt-4 overflow-auto text-sm text-slate-200">{JSON.stringify(compareResult, null, 2)}</pre>
+                    </details>
                   </>
                 ) : (
                   <EmptyState
@@ -397,7 +479,7 @@ function App() {
           )}
 
           {view === "merge" && (
-            <div className="grid min-h-[calc(100vh-2rem)] grid-cols-1 gap-4 2xl:grid-cols-[minmax(0,1.05fr)_minmax(360px,0.95fr)]">
+            <div className="grid min-h-[calc(100vh-2rem)] grid-cols-1 gap-4 2xl:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)]">
               <section className="flex min-w-0 flex-col gap-4 rounded-[28px] border border-white/10 bg-slate-950/80 p-4 shadow-2xl shadow-black/20">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <h2 className="text-lg font-semibold text-slate-50">Merge Payload</h2>
@@ -445,43 +527,96 @@ function App() {
 
               <section className="flex min-w-0 flex-col gap-4 rounded-[28px] border border-white/10 bg-slate-950/80 p-4 shadow-2xl shadow-black/20">
                 <div className="flex items-center justify-between gap-3">
-                  <h2 className="text-lg font-semibold text-slate-50">Merge Console</h2>
+                  <h2 className="text-lg font-semibold text-slate-50">Merge Workbench</h2>
                 </div>
 
-                {mergeResolutionResult ? (
+                {currentMergeSummary ? (
                   <>
-                    <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
-                      <Metric label="Resolved" value={mergeResolutionResult.isFullyResolved ? "Yes" : "Partial"} />
+                    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                       <Metric
-                        label="Applied"
-                        value={String(mergeResolutionResult.appliedNodeResolutions.length + mergeResolutionResult.appliedEdgeResolutions.length)}
+                        label="Conflicts"
+                        value={String(
+                          ("nodeConflicts" in currentMergeSummary ? currentMergeSummary.nodeConflicts.length : currentMergeSummary.remainingNodeConflicts.length) +
+                            ("edgeConflicts" in currentMergeSummary ? currentMergeSummary.edgeConflicts.length : currentMergeSummary.remainingEdgeConflicts.length),
+                        )}
                       />
                       <Metric
-                        label="Pending"
-                        value={String(mergeResolutionResult.remainingNodeConflicts.length + mergeResolutionResult.remainingEdgeConflicts.length)}
+                        label="Node Conflicts"
+                        value={String("nodeConflicts" in currentMergeSummary ? currentMergeSummary.nodeConflicts.length : currentMergeSummary.remainingNodeConflicts.length)}
+                      />
+                      <Metric
+                        label="Edge Conflicts"
+                        value={String("edgeConflicts" in currentMergeSummary ? currentMergeSummary.edgeConflicts.length : currentMergeSummary.remainingEdgeConflicts.length)}
+                      />
+                      <Metric
+                        label="Resolved"
+                        value={"isFullyResolved" in currentMergeSummary ? (currentMergeSummary.isFullyResolved ? "Yes" : "Partial") : currentMergeSummary.hasConflicts ? "Pending" : "Clean"}
                       />
                     </div>
 
-                    <pre className="min-h-[420px] flex-1 overflow-auto rounded-[24px] border border-white/6 bg-slate-950/90 p-4 text-sm text-slate-200">
-                      {JSON.stringify(mergeResolutionResult, null, 2)}
-                    </pre>
-                  </>
-                ) : mergeAnalysisResult ? (
-                  <>
-                    <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
-                      <Metric label="Conflicts" value={String(mergeAnalysisResult.nodeConflicts.length + mergeAnalysisResult.edgeConflicts.length)} />
-                      <Metric label="Node Conflicts" value={String(mergeAnalysisResult.nodeConflicts.length)} />
-                      <Metric label="Edge Conflicts" value={String(mergeAnalysisResult.edgeConflicts.length)} />
+                    <div className="grid min-h-[420px] grid-cols-1 gap-4 xl:grid-cols-[300px_minmax(0,1fr)]">
+                      <div className="space-y-3 overflow-auto rounded-[24px] border border-white/10 bg-slate-950/70 p-3">
+                        <ChangeListSection title="Node Conflicts" count={mergeConflicts.nodes.length}>
+                          {mergeConflicts.nodes.map((conflict, index) => (
+                            <SelectableRow
+                              key={conflict.elementKey}
+                              active={selectedConflict?.kind === "node" && selectedConflict.index === index}
+                              onClick={() => setSelectedConflict({ kind: "node", index })}
+                              title={conflict.leftNode?.label ?? conflict.rightNode?.label ?? conflict.elementKey}
+                              subtitle={conflict.reason}
+                              badge={`${conflict.differences.length} diffs`}
+                            />
+                          ))}
+                        </ChangeListSection>
+
+                        <ChangeListSection title="Edge Conflicts" count={mergeConflicts.edges.length}>
+                          {mergeConflicts.edges.map((conflict, index) => (
+                            <SelectableRow
+                              key={conflict.elementKey}
+                              active={selectedConflict?.kind === "edge" && selectedConflict.index === index}
+                              onClick={() => setSelectedConflict({ kind: "edge", index })}
+                              title={conflict.leftEdge?.label ?? conflict.rightEdge?.label ?? conflict.elementKey}
+                              subtitle={conflict.reason}
+                              badge={`${conflict.differences.length} diffs`}
+                            />
+                          ))}
+                        </ChangeListSection>
+
+                        {"appliedNodeResolutions" in currentMergeSummary && currentMergeSummary.appliedNodeResolutions.length > 0 && (
+                          <ChangeListSection title="Applied Decisions" count={currentMergeSummary.appliedNodeResolutions.length + currentMergeSummary.appliedEdgeResolutions.length}>
+                            {currentMergeSummary.appliedNodeResolutions.concat(currentMergeSummary.appliedEdgeResolutions).map((item, index) => (
+                              <SimpleEntityRow
+                                key={`${item.elementKey}-${item.propertyName ?? "all"}-${index}`}
+                                title={item.propertyName ?? item.elementKey}
+                                subtitle={`${item.strategy} from ${item.elementKey}`}
+                                tone="emerald"
+                              />
+                            ))}
+                          </ChangeListSection>
+                        )}
+                      </div>
+
+                      <div className="min-w-0 rounded-[24px] border border-white/10 bg-slate-950/70 p-4">
+                        {selectedMergeConflict ? (
+                          <ConflictInspector conflict={selectedMergeConflict} />
+                        ) : (
+                          <EmptyState
+                            title="No conflict selected"
+                            body="Analyze a merge and choose a conflict from the left panel to inspect differences and resolution options."
+                          />
+                        )}
+                      </div>
                     </div>
 
-                    <pre className="min-h-[420px] flex-1 overflow-auto rounded-[24px] border border-white/6 bg-slate-950/90 p-4 text-sm text-slate-200">
-                      {JSON.stringify(mergeAnalysisResult, null, 2)}
-                    </pre>
+                    <details className="rounded-[24px] border border-white/10 bg-slate-950/60 p-4">
+                      <summary className="cursor-pointer text-sm font-semibold text-slate-200">Raw merge response</summary>
+                      <pre className="mt-4 overflow-auto text-sm text-slate-200">{JSON.stringify(currentMergeSummary, null, 2)}</pre>
+                    </details>
                   </>
                 ) : (
                   <EmptyState
                     title="No merge action executed yet"
-                    body="Analyze or resolve a merge payload to inspect conflicts and applied decisions."
+                    body="Analyze or resolve a merge payload to inspect conflicts, applied decisions, and the resulting diagram."
                   />
                 )}
               </section>
@@ -512,14 +647,20 @@ function App() {
                       <p className="mt-2 text-sm text-slate-400">{selectedHistoryEntry.summary}</p>
                     </div>
 
+                    <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+                      {buildHistoryMetrics(selectedHistoryEntry.metrics ?? {}).map((item) => (
+                        <Metric key={item.label} label={item.label} value={item.value} />
+                      ))}
+                    </div>
+
                     <div className="grid gap-4 xl:grid-cols-2">
                       <section className="min-w-0 rounded-[24px] border border-white/10 bg-slate-950/90 p-4">
                         <h3 className="mb-3 text-sm font-semibold uppercase tracking-[0.16em] text-slate-300">Request</h3>
-                        <pre className="overflow-auto text-sm text-slate-200">{selectedHistoryEntry.requestJson}</pre>
+                        <pre className="overflow-auto text-sm text-slate-200">{prettyJson(selectedHistoryEntry.requestJson)}</pre>
                       </section>
                       <section className="min-w-0 rounded-[24px] border border-white/10 bg-slate-950/90 p-4">
                         <h3 className="mb-3 text-sm font-semibold uppercase tracking-[0.16em] text-slate-300">Response</h3>
-                        <pre className="overflow-auto text-sm text-slate-200">{selectedHistoryEntry.responseJson}</pre>
+                        <pre className="overflow-auto text-sm text-slate-200">{prettyJson(selectedHistoryEntry.responseJson)}</pre>
                       </section>
                     </div>
                   </div>
@@ -536,6 +677,113 @@ function App() {
       </div>
     </div>
   );
+}
+
+function collectMergeConflicts(
+  analysis: DiagramMergeAnalysisResult | null,
+  resolution: DiagramMergeResolutionResult | null,
+): { nodes: NodeMergeConflict[]; edges: EdgeMergeConflict[] } {
+  if (resolution) {
+    return {
+      nodes: resolution.remainingNodeConflicts,
+      edges: resolution.remainingEdgeConflicts,
+    };
+  }
+
+  return {
+    nodes: analysis?.nodeConflicts ?? [],
+    edges: analysis?.edgeConflicts ?? [],
+  };
+}
+
+function initialConflictSelection(result: DiagramMergeAnalysisResult | DiagramMergeResolutionResult): ConflictSelection {
+  if ("nodeConflicts" in result && result.nodeConflicts.length > 0) {
+    return { kind: "node", index: 0 };
+  }
+
+  if ("remainingNodeConflicts" in result && result.remainingNodeConflicts.length > 0) {
+    return { kind: "node", index: 0 };
+  }
+
+  const edges = "edgeConflicts" in result ? result.edgeConflicts : result.remainingEdgeConflicts;
+  return edges.length > 0 ? { kind: "edge", index: 0 } : null;
+}
+
+function selectMergeConflict(
+  conflicts: { nodes: NodeMergeConflict[]; edges: EdgeMergeConflict[] },
+  selection: ConflictSelection,
+): NodeMergeConflict | EdgeMergeConflict | null {
+  if (!selection) {
+    return conflicts.nodes[0] ?? conflicts.edges[0] ?? null;
+  }
+
+  return selection.kind === "node"
+    ? conflicts.nodes[selection.index] ?? null
+    : conflicts.edges[selection.index] ?? null;
+}
+
+function collectCompareChanges(result: DiagramComparisonResult | null): {
+  nodes: DiagramComparisonResult["modifiedNodes"];
+  edges: DiagramComparisonResult["modifiedEdges"];
+} {
+  return {
+    nodes: result?.modifiedNodes ?? [],
+    edges: result?.modifiedEdges ?? [],
+  };
+}
+
+function initialCompareSelection(result: DiagramComparisonResult): CompareSelection {
+  if (result.modifiedNodes.length > 0) {
+    return { kind: "node", index: 0 };
+  }
+
+  return result.modifiedEdges.length > 0 ? { kind: "edge", index: 0 } : null;
+}
+
+function selectCompareChange(
+  changes: {
+    nodes: DiagramComparisonResult["modifiedNodes"];
+    edges: DiagramComparisonResult["modifiedEdges"];
+  },
+  selection: CompareSelection,
+) {
+  if (!selection) {
+    return changes.nodes[0] ?? changes.edges[0] ?? null;
+  }
+
+  return selection.kind === "node"
+    ? changes.nodes[selection.index] ?? null
+    : changes.edges[selection.index] ?? null;
+}
+
+function getCompareItemTitle(item: DiagramComparisonResult["modifiedNodes"][number] | DiagramComparisonResult["modifiedEdges"][number]) {
+  return "sourceId" in item.right
+    ? item.right.label ?? `${item.right.sourceId} → ${item.right.targetId}`
+    : item.right.label ?? item.right.id;
+}
+
+function buildHistoryMetrics(metrics: object) {
+  return Object.entries(metrics)
+    .filter(([, value]) => value !== null && value !== undefined)
+    .slice(0, 4)
+    .map(([key, value]) => ({
+      label: humanizeMetricLabel(key),
+      value: typeof value === "boolean" ? (value ? "Yes" : "No") : String(value),
+    }));
+}
+
+function humanizeMetricLabel(value: string) {
+  return value
+    .replace(/([A-Z])/g, " $1")
+    .replace(/^./, (letter) => letter.toUpperCase());
+}
+
+function prettyJson(value: string) {
+  try {
+    return JSON.stringify(JSON.parse(value) as unknown, null, 2);
+  } catch {
+    return value;
+  }
 }
 
 function NavButton({
@@ -575,6 +823,268 @@ function EmptyState({ title, body }: { title: string; body: string }) {
     <div className="rounded-[24px] border border-dashed border-white/12 bg-white/[0.02] p-6">
       <h3 className="text-lg font-semibold text-slate-50">{title}</h3>
       <p className="mt-2 max-w-2xl text-sm text-slate-400">{body}</p>
+    </div>
+  );
+}
+
+function ChangeListSection({
+  title,
+  count,
+  children,
+}: {
+  title: string;
+  count: number;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="space-y-2">
+      <div className="flex items-center justify-between">
+        <h3 className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-400">{title}</h3>
+        <span className="rounded-full bg-white/6 px-2 py-1 text-[11px] text-slate-300">{count}</span>
+      </div>
+      {count > 0 ? children : <p className="text-sm text-slate-500">Nothing to show.</p>}
+    </section>
+  );
+}
+
+function SelectableRow({
+  active,
+  onClick,
+  title,
+  subtitle,
+  badge,
+}: {
+  active: boolean;
+  onClick: () => void;
+  title: string;
+  subtitle: string;
+  badge: string;
+}) {
+  return (
+    <button
+      className={`w-full rounded-2xl border px-3 py-3 text-left transition ${
+        active
+          ? "border-orange-300/40 bg-orange-400/10"
+          : "border-white/8 bg-white/[0.03] hover:border-orange-300/25 hover:bg-white/[0.06]"
+      }`}
+      onClick={onClick}
+    >
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <strong className="block text-sm text-slate-50">{title}</strong>
+          <p className="mt-1 text-xs text-slate-400">{subtitle}</p>
+        </div>
+        <span className="rounded-full bg-white/8 px-2 py-1 text-[11px] uppercase tracking-[0.12em] text-slate-300">{badge}</span>
+      </div>
+    </button>
+  );
+}
+
+function SimpleEntityRow({
+  title,
+  subtitle,
+  tone,
+}: {
+  title: string;
+  subtitle: string;
+  tone: "green" | "rose" | "emerald";
+}) {
+  const toneClass =
+    tone === "green"
+      ? "border-emerald-400/20 bg-emerald-400/10 text-emerald-100"
+      : tone === "emerald"
+        ? "border-teal-400/20 bg-teal-400/10 text-teal-100"
+        : "border-rose-400/20 bg-rose-400/10 text-rose-100";
+
+  return (
+    <div className={`rounded-2xl border px-3 py-3 ${toneClass}`}>
+      <strong className="block text-sm">{title}</strong>
+      <p className="mt-1 text-xs opacity-80">{subtitle}</p>
+    </div>
+  );
+}
+
+function DiffInspector({
+  title,
+  subtitle,
+  left,
+  right,
+  changes,
+}: {
+  title: string;
+  subtitle: string;
+  left: DiagramNode | DiagramEdge;
+  right: DiagramNode | DiagramEdge;
+  changes: PropertyChange[];
+}) {
+  return (
+    <div className="grid gap-4">
+      <div>
+        <h3 className="text-lg font-semibold text-slate-50">{title}</h3>
+        <p className="text-sm text-slate-400">{subtitle}</p>
+      </div>
+
+      <div className="grid gap-4 xl:grid-cols-2">
+        <EntitySnapshot title="Previous" entity={left} />
+        <EntitySnapshot title="Current" entity={right} />
+      </div>
+
+      <div className="rounded-[20px] border border-white/10 bg-slate-950/80 p-4">
+        <h4 className="text-sm font-semibold uppercase tracking-[0.16em] text-slate-300">Changed fields</h4>
+        <div className="mt-3 space-y-3">
+          {changes.map((change) => (
+            <PropertyDiffRow key={change.propertyName} change={change} />
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ConflictInspector({ conflict }: { conflict: NodeMergeConflict | EdgeMergeConflict }) {
+  const leftEntity = isNodeConflict(conflict) ? conflict.leftNode : conflict.leftEdge;
+  const rightEntity = isNodeConflict(conflict) ? conflict.rightNode : conflict.rightEdge;
+  const baseEntity = isNodeConflict(conflict) ? conflict.baseNode : conflict.baseEdge;
+
+  return (
+    <div className="grid gap-4">
+      <div>
+        <h3 className="text-lg font-semibold text-slate-50">{conflict.elementKey}</h3>
+        <p className="mt-1 text-sm text-slate-400">{conflict.reason}</p>
+      </div>
+
+      <div className="grid gap-4 xl:grid-cols-3">
+        <EntitySnapshot title="Base" entity={baseEntity ?? null} />
+        <EntitySnapshot title="Left" entity={leftEntity ?? null} />
+        <EntitySnapshot title="Right" entity={rightEntity ?? null} />
+      </div>
+
+      <div className="rounded-[20px] border border-white/10 bg-slate-950/80 p-4">
+        <h4 className="text-sm font-semibold uppercase tracking-[0.16em] text-slate-300">Field conflicts</h4>
+        <div className="mt-3 space-y-3">
+          {conflict.differences.map((change) => (
+            <PropertyDiffRow key={change.propertyName} change={change} />
+          ))}
+        </div>
+      </div>
+
+      <div className="rounded-[20px] border border-white/10 bg-slate-950/80 p-4">
+        <h4 className="text-sm font-semibold uppercase tracking-[0.16em] text-slate-300">Resolution options</h4>
+        <div className="mt-3 grid gap-3 lg:grid-cols-2">
+          {conflict.options.map((option) => (
+            <OptionCard key={option.strategy} option={option} />
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function EntitySnapshot({
+  title,
+  entity,
+}: {
+  title: string;
+  entity: DiagramNode | DiagramEdge | null;
+}) {
+  if (!entity) {
+    return (
+      <div className="rounded-[20px] border border-dashed border-white/10 bg-white/[0.02] p-4">
+        <h4 className="text-sm font-semibold uppercase tracking-[0.16em] text-slate-300">{title}</h4>
+        <p className="mt-3 text-sm text-slate-500">No entity available.</p>
+      </div>
+    );
+  }
+
+  const entries = buildEntityEntries(entity);
+
+  return (
+    <div className="rounded-[20px] border border-white/10 bg-slate-950/80 p-4">
+      <h4 className="text-sm font-semibold uppercase tracking-[0.16em] text-slate-300">{title}</h4>
+      <div className="mt-3 space-y-2">
+        {entries.map(([key, value]) => (
+          <div key={key} className="rounded-2xl border border-white/6 bg-white/[0.03] px-3 py-2">
+            <span className="block text-[11px] uppercase tracking-[0.14em] text-slate-500">{key}</span>
+            <strong className="break-all text-sm font-medium text-slate-100">{value}</strong>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function buildEntityEntries(entity: DiagramNode | DiagramEdge): Array<[string, string]> {
+  const baseEntries: Array<[string, string]> = [
+    ["id", entity.id],
+    ["type", entity.type],
+  ];
+
+  if ("sourceId" in entity) {
+    baseEntries.push(["sourceId", entity.sourceId], ["targetId", entity.targetId]);
+  }
+
+  if (entity.label) {
+    baseEntries.push(["label", entity.label]);
+  }
+
+  Object.entries(entity.properties).forEach(([key, value]) => {
+    baseEntries.push([`properties.${key}`, value ?? "null"]);
+  });
+
+  return baseEntries;
+}
+
+function isNodeConflict(conflict: NodeMergeConflict | EdgeMergeConflict): conflict is NodeMergeConflict {
+  return "baseNode" in conflict;
+}
+
+function PropertyDiffRow({ change }: { change: PropertyChange }) {
+  return (
+    <div className="grid gap-2 rounded-2xl border border-white/8 bg-white/[0.03] p-3 lg:grid-cols-[180px_minmax(0,1fr)_minmax(0,1fr)]">
+      <div className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-400">{change.propertyName}</div>
+      <ValuePill label="Left" value={change.leftValue} tone="amber" />
+      <ValuePill label="Right" value={change.rightValue} tone="sky" />
+    </div>
+  );
+}
+
+function ValuePill({
+  label,
+  value,
+  tone,
+}: {
+  label: string;
+  value: string | null | undefined;
+  tone: "amber" | "sky";
+}) {
+  const toneClass = tone === "amber" ? "border-amber-400/20 bg-amber-400/10" : "border-sky-400/20 bg-sky-400/10";
+
+  return (
+    <div className={`rounded-2xl border px-3 py-2 ${toneClass}`}>
+      <span className="block text-[11px] uppercase tracking-[0.14em] text-slate-400">{label}</span>
+      <strong className="break-all text-sm text-slate-100">{value ?? "null"}</strong>
+    </div>
+  );
+}
+
+function OptionCard({ option }: { option: ConflictResolutionOption }) {
+  return (
+    <div
+      className={`rounded-2xl border px-3 py-3 ${
+        option.isRecommended
+          ? "border-emerald-400/25 bg-emerald-400/10"
+          : "border-white/8 bg-white/[0.03]"
+      }`}
+    >
+      <div className="flex items-center justify-between gap-3">
+        <strong className="text-sm text-slate-50">{option.strategy}</strong>
+        {option.isRecommended && (
+          <span className="rounded-full bg-emerald-300/20 px-2 py-1 text-[11px] uppercase tracking-[0.14em] text-emerald-100">
+            Recommended
+          </span>
+        )}
+      </div>
+      <p className="mt-2 text-sm text-slate-400">{option.description}</p>
     </div>
   );
 }
