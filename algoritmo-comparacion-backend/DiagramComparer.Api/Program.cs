@@ -15,6 +15,7 @@ builder.Services.AddSingleton<IDiagramNormalizerFactory, DiagramNormalizerFactor
 builder.Services.AddSingleton<IDiagramComparisonService, DiagramComparisonService>();
 builder.Services.AddSingleton<IMergeAnalysisService, MergeAnalysisService>();
 builder.Services.AddSingleton<IDiagramComparisonFacade, DiagramComparisonFacade>();
+builder.Services.AddSingleton<IDiagramMergeFacade, DiagramMergeFacade>();
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
 builder.Services.AddOpenApi();
 

@@ -114,6 +114,26 @@ Content-Type: application/json
 
 ###
 
+POST {{DiagramComparer.Api_HostAddress}}/api/merge/raw/analyze
+Content-Type: application/json
+
+{
+  "base": {
+    "format": "graphml",
+    "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><graphml xmlns=\"http://graphml.graphdrawing.org/xmlns\"><graph id=\"base\" edgedefault=\"directed\"><node id=\"api\"><data key=\"type\">service</data><data key=\"label\">API</data></node></graph></graphml>"
+  },
+  "left": {
+    "format": "graphml",
+    "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><graphml xmlns=\"http://graphml.graphdrawing.org/xmlns\"><graph id=\"left\" edgedefault=\"directed\"><node id=\"gateway\"><data key=\"type\">service</data><data key=\"label\">API Gateway</data></node></graph></graphml>"
+  },
+  "right": {
+    "format": "graphml",
+    "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><graphml xmlns=\"http://graphml.graphdrawing.org/xmlns\"><graph id=\"right\" edgedefault=\"directed\"><node id=\"api\"><data key=\"type\">service</data><data key=\"label\">API</data></node></graph></graphml>"
+  }
+}
+
+###
+
 POST {{DiagramComparer.Api_HostAddress}}/api/compare/raw
 Content-Type: application/json
 
