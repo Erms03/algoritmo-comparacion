@@ -69,3 +69,19 @@ Content-Type: application/json
 }
 
 ###
+
+POST {{DiagramComparer.Api_HostAddress}}/api/compare/raw
+Content-Type: application/json
+
+{
+  "left": {
+    "format": "normalized-xml",
+    "content": "<diagram id=\"v1\" type=\"architecture\"><nodes><node id=\"api\" type=\"service\" label=\"API\"><properties><property name=\"language\" value=\"C#\" /></properties></node></nodes><edges /></diagram>"
+  },
+  "right": {
+    "format": "normalized-xml",
+    "content": "<diagram id=\"v2\" type=\"architecture\"><nodes><node id=\"api\" type=\"service\" label=\"API Gateway\"><properties><property name=\"language\" value=\"C#\" /></properties></node><node id=\"db\" type=\"database\" label=\"MongoDB\"><properties><property name=\"engine\" value=\"MongoDB\" /></properties></node></nodes><edges><edge id=\"edge-1\" sourceId=\"api\" targetId=\"db\" type=\"connection\" label=\"stores\" /></edges></diagram>"
+  }
+}
+
+###

@@ -9,6 +9,7 @@ var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddControllers();
 builder.Services.AddSingleton<IDiagramNormalizer, NormalizedJsonDiagramNormalizer>();
+builder.Services.AddSingleton<IDiagramNormalizer, NormalizedXmlDiagramNormalizer>();
 builder.Services.AddSingleton<IDiagramNormalizerFactory, DiagramNormalizerFactory>();
 builder.Services.AddSingleton<IDiagramComparisonService, DiagramComparisonService>();
 builder.Services.AddSingleton<IDiagramComparisonFacade, DiagramComparisonFacade>();
