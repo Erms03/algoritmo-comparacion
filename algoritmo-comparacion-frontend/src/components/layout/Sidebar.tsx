@@ -1,6 +1,7 @@
 import type { FormEventHandler } from "react";
 import type { UseFormRegisterReturn } from "react-hook-form";
 import type { OperationHistorySummary, ViewMode } from "../../types";
+import { TextInputField } from "../fields/TextInputField";
 import { EmptyState } from "../ui/EmptyState";
 import { NavButton } from "../ui/NavButton";
 
@@ -75,11 +76,7 @@ export function Sidebar({
           </div>
 
           <form className="space-y-2" onSubmit={onSubmitHistoryFilter}>
-            <input
-              {...historyFilterField}
-              className="w-full rounded-2xl border border-white/10 bg-slate-950/80 px-4 py-3 text-sm text-slate-100 outline-none ring-0 placeholder:text-slate-500 focus:border-orange-300/40"
-              placeholder="Filter by operation type"
-            />
+            <TextInputField field={historyFilterField} placeholder="Filter by operation type" />
             <button className="w-full rounded-full bg-white/5 px-4 py-2 text-sm text-slate-200 transition hover:border-orange-300/50 hover:bg-white/10" type="submit">
               Apply Filter
             </button>
