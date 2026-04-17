@@ -9,7 +9,6 @@ import type {
   MergeResolutionStrategy,
   NodeMergeConflict,
 } from "../types";
-import { JsonTextareaField } from "../components/fields/JsonTextareaField";
 import { ConflictInspector } from "../components/inspectors/ConflictInspector";
 import { DiagramOverviewComparison } from "../components/inspectors/DiagramOverviewComparison";
 import { ChangeListSection } from "../components/ui/ChangeListSection";
@@ -111,7 +110,11 @@ export function MergeView({
           </div>
         </div>
 
-        <JsonTextareaField field={payloadField} />
+        <textarea
+          {...payloadField}
+          className="min-h-[540px] w-full flex-1 resize-y rounded-[24px] border border-white/10 bg-slate-950/90 p-5 font-mono text-sm leading-6 text-slate-100 outline-none placeholder:text-slate-500 focus:border-orange-300/40"
+          spellCheck={false}
+        />
       </section>
 
       <section className="flex min-w-0 flex-col gap-4 rounded-[28px] border border-white/10 bg-slate-950/80 p-4 shadow-2xl shadow-black/20">
