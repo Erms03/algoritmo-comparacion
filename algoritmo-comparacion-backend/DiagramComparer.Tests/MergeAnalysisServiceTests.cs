@@ -5,7 +5,7 @@ namespace DiagramComparer.Tests;
 
 public sealed class MergeAnalysisServiceTests
 {
-    private readonly MergeAnalysisService _service = new();
+    private readonly MergeAnalysisService _service = new(new DiagramComparisonService());
 
     [Fact]
     public void Analyze_ShouldAutoMerge_WhenOnlyOneBranchChangesNode()
@@ -132,6 +132,118 @@ public sealed class MergeAnalysisServiceTests
 
         Assert.False(result.HasConflicts);
         var mergedEdge = Assert.Single(result.MergedDiagram.Edges);
+        Assert.Equal("reads data", mergedEdge.Label);
+    }
+
+    [Fact]
+    public void Analyze_ShouldAutoMergeSemanticNodeChange_WhenBranchKeepsMeaningButChangesId()
+    {
+        var @base = new NormalizedDiagram
+        {
+            Nodes =
+            [
+                new DiagramNode
+                {
+                    Id = "api",
+                    Type = "Service",
+                    Label = "Auth",
+                    Properties = new Dictionary<string, string?> { ["Role"] = "Gateway" }
+                }
+            ]
+        };
+
+        var left = new NormalizedDiagram
+        {
+            Nodes =
+            [
+                new DiagramNode
+                {
+                    Id = "gateway",
+                    Type = "Service",
+                    Label = "Authentication",
+                    Properties = new Dictionary<string, string?> { ["Role"] = "Gateway" }
+                }
+            ]
+        };
+
+        var right = new NormalizedDiagram
+        {
+            Nodes =
+            [
+                new DiagramNode
+                {
+                    Id = "api",
+                    Type = "Service",
+                    Label = "Auth",
+                    Properties = new Dictionary<string, string?> { ["Role"] = "Gateway" }
+                }
+            ]
+        };
+
+        var result = _service.Analyze(@base, left, right);
+
+        Assert.False(result.HasConflicts);
+        var mergedNode = Assert.Single(result.MergedDiagram.Nodes);
+        Assert.Equal("gateway", mergedNode.Id);
+        Assert.Equal("Authentication", mergedNode.Label);
+    }
+
+    [Fact]
+    public void Analyze_ShouldAutoMergeSemanticEdgeChange_WhenBranchChangesEndpointIdsConsistently()
+    {
+        var @base = new NormalizedDiagram
+        {
+            Nodes =
+            [
+                new DiagramNode { Id = "api", Type = "Service", Label = "Auth", Properties = new Dictionary<string, string?> { ["Role"] = "Gateway" } },
+                new DiagramNode { Id = "db", Type = "Database", Label = "UsersDb", Properties = new Dictionary<string, string?> { ["Engine"] = "MongoDB" } }
+            ],
+            Edges =
+            [
+                new DiagramEdge
+                {
+                    Id = "edge-1",
+                    SourceId = "api",
+                    TargetId = "db",
+                    Type = "Connection",
+                    Label = "reads"
+                }
+            ]
+        };
+
+        var left = new NormalizedDiagram
+        {
+            Nodes =
+            [
+                new DiagramNode { Id = "gateway", Type = "Service", Label = "Authentication", Properties = new Dictionary<string, string?> { ["Role"] = "Gateway" } },
+                new DiagramNode { Id = "store", Type = "Database", Label = "UserStore", Properties = new Dictionary<string, string?> { ["Engine"] = "MongoDB" } }
+            ],
+            Edges =
+            [
+                new DiagramEdge
+                {
+                    Id = "edge-new",
+                    SourceId = "gateway",
+                    TargetId = "store",
+                    Type = "Connection",
+                    Label = "reads data"
+                }
+            ]
+        };
+
+        var right = new NormalizedDiagram
+        {
+            Nodes = @base.Nodes,
+            Edges = @base.Edges
+        };
+
+        var result = _service.Analyze(@base, left, right);
+
+        Assert.False(result.HasConflicts);
+        var mergedEdge = Assert.Single(result.MergedDiagram.Edges);
+        Assert.Equal("edge-new", mergedEdge.Id);
+        Assert.Equal("gateway", mergedEdge.SourceId);
+        Assert.Equal("store", mergedEdge.TargetId);
         Assert.Equal("reads data", mergedEdge.Label);
     }
 }

@@ -2,7 +2,7 @@ using DiagramComparer.Core.Models;
 
 namespace DiagramComparer.Core.Services;
 
-public sealed class MergeAnalysisService : IMergeAnalysisService
+public sealed class MergeAnalysisService(IDiagramComparisonService comparisonService) : IMergeAnalysisService
 {
     public DiagramMergeAnalysisResult Analyze(NormalizedDiagram @base, NormalizedDiagram left, NormalizedDiagram right)
     {
@@ -10,13 +10,16 @@ public sealed class MergeAnalysisService : IMergeAnalysisService
         ArgumentNullException.ThrowIfNull(left);
         ArgumentNullException.ThrowIfNull(right);
 
+        var baseLeftComparison = comparisonService.Compare(@base, left);
+        var baseRightComparison = comparisonService.Compare(@base, right);
+
         var mergedNodes = new List<DiagramNode>();
         var mergedEdges = new List<DiagramEdge>();
         var nodeConflicts = new List<NodeMergeConflict>();
         var edgeConflicts = new List<EdgeMergeConflict>();
 
-        AnalyzeNodes(@base, left, right, mergedNodes, nodeConflicts);
-        AnalyzeEdges(@base, left, right, mergedEdges, edgeConflicts);
+        AnalyzeNodes(@base, left, right, baseLeftComparison, baseRightComparison, mergedNodes, nodeConflicts);
+        AnalyzeEdges(@base, left, right, baseLeftComparison, baseRightComparison, mergedEdges, edgeConflicts);
 
         return new DiagramMergeAnalysisResult
         {
@@ -36,12 +39,14 @@ public sealed class MergeAnalysisService : IMergeAnalysisService
         NormalizedDiagram @base,
         NormalizedDiagram left,
         NormalizedDiagram right,
+        DiagramComparisonResult baseLeftComparison,
+        DiagramComparisonResult baseRightComparison,
         ICollection<DiagramNode> mergedNodes,
         ICollection<NodeMergeConflict> conflicts)
     {
         var baseNodes = @base.Nodes.ToDictionary(GetNodeKey, StringComparer.OrdinalIgnoreCase);
-        var leftNodes = left.Nodes.ToDictionary(GetNodeKey, StringComparer.OrdinalIgnoreCase);
-        var rightNodes = right.Nodes.ToDictionary(GetNodeKey, StringComparer.OrdinalIgnoreCase);
+        var leftNodes = AlignNodes(@base, left, baseLeftComparison, "left");
+        var rightNodes = AlignNodes(@base, right, baseRightComparison, "right");
 
         foreach (var key in baseNodes.Keys.Concat(leftNodes.Keys).Concat(rightNodes.Keys).Distinct(StringComparer.OrdinalIgnoreCase))
         {
@@ -66,12 +71,14 @@ public sealed class MergeAnalysisService : IMergeAnalysisService
         NormalizedDiagram @base,
         NormalizedDiagram left,
         NormalizedDiagram right,
+        DiagramComparisonResult baseLeftComparison,
+        DiagramComparisonResult baseRightComparison,
         ICollection<DiagramEdge> mergedEdges,
         ICollection<EdgeMergeConflict> conflicts)
     {
         var baseEdges = @base.Edges.ToDictionary(GetEdgeKey, StringComparer.OrdinalIgnoreCase);
-        var leftEdges = left.Edges.ToDictionary(GetEdgeKey, StringComparer.OrdinalIgnoreCase);
-        var rightEdges = right.Edges.ToDictionary(GetEdgeKey, StringComparer.OrdinalIgnoreCase);
+        var leftEdges = AlignEdges(@base, left, baseLeftComparison, "left");
+        var rightEdges = AlignEdges(@base, right, baseRightComparison, "right");
 
         foreach (var key in baseEdges.Keys.Concat(leftEdges.Keys).Concat(rightEdges.Keys).Distinct(StringComparer.OrdinalIgnoreCase))
         {
@@ -90,6 +97,48 @@ public sealed class MergeAnalysisService : IMergeAnalysisService
                 conflicts.Add(resolution.Conflict);
             }
         }
+    }
+
+    private static Dictionary<string, DiagramNode> AlignNodes(
+        NormalizedDiagram @base,
+        NormalizedDiagram branch,
+        DiagramComparisonResult comparison,
+        string branchName)
+    {
+        var alignedNodes = new Dictionary<string, DiagramNode>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var match in comparison.MatchedNodes)
+        {
+            alignedNodes[GetNodeKey(match.Left)] = match.Right;
+        }
+
+        foreach (var branchNode in branch.Nodes.Where(node => comparison.AddedNodes.Contains(node)))
+        {
+            alignedNodes[$"{branchName}:add:{GetNodeKey(branchNode)}"] = branchNode;
+        }
+
+        return alignedNodes;
+    }
+
+    private static Dictionary<string, DiagramEdge> AlignEdges(
+        NormalizedDiagram @base,
+        NormalizedDiagram branch,
+        DiagramComparisonResult comparison,
+        string branchName)
+    {
+        var alignedEdges = new Dictionary<string, DiagramEdge>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var match in comparison.MatchedEdges)
+        {
+            alignedEdges[GetEdgeKey(match.Left)] = match.Right;
+        }
+
+        foreach (var branchEdge in branch.Edges.Where(edge => comparison.AddedEdges.Contains(edge)))
+        {
+            alignedEdges[$"{branchName}:add:{GetEdgeKey(branchEdge)}"] = branchEdge;
+        }
+
+        return alignedEdges;
     }
 
     private static NodeResolution ResolveNode(DiagramNode? baseNode, DiagramNode? leftNode, DiagramNode? rightNode, string key)
