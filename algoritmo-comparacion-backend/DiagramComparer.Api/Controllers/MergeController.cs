@@ -202,7 +202,8 @@ public sealed class MergeController(
         return contracts
             .Select(contract => new ConflictResolutionChoice(
                 contract.ElementKey,
-                Enum.Parse<MergeResolutionStrategy>(contract.Strategy, ignoreCase: true)))
+                Enum.Parse<MergeResolutionStrategy>(contract.Strategy, ignoreCase: true),
+                contract.PropertyName))
             .ToArray();
     }
 }

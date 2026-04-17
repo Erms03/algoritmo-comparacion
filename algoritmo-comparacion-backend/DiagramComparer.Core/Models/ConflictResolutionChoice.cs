@@ -2,4 +2,5 @@ namespace DiagramComparer.Core.Models;
 
 public sealed record ConflictResolutionChoice(
     string ElementKey,
-    MergeResolutionStrategy Strategy);
+    MergeResolutionStrategy Strategy,
+    string? PropertyName = null);

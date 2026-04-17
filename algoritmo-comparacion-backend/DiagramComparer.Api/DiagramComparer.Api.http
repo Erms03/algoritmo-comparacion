@@ -185,6 +185,69 @@ Content-Type: application/json
 
 ###
 
+POST {{DiagramComparer.Api_HostAddress}}/api/merge/resolve
+Content-Type: application/json
+
+{
+  "base": {
+    "diagramId": "base",
+    "nodes": [
+      {
+        "id": "api",
+        "type": "service",
+        "label": "API",
+        "properties": {
+          "protocol": "http"
+        }
+      }
+    ],
+    "edges": []
+  },
+  "left": {
+    "diagramId": "left",
+    "nodes": [
+      {
+        "id": "api",
+        "type": "service",
+        "label": "API Gateway",
+        "properties": {
+          "protocol": "grpc"
+        }
+      }
+    ],
+    "edges": []
+  },
+  "right": {
+    "diagramId": "right",
+    "nodes": [
+      {
+        "id": "api",
+        "type": "service",
+        "label": "Public API",
+        "properties": {
+          "protocol": "https"
+        }
+      }
+    ],
+    "edges": []
+  },
+  "nodeChoices": [
+    {
+      "elementKey": "node:id:api",
+      "propertyName": "label",
+      "strategy": "KeepLeft"
+    },
+    {
+      "elementKey": "node:id:api",
+      "propertyName": "properties.protocol",
+      "strategy": "KeepRight"
+    }
+  ],
+  "edgeChoices": []
+}
+
+###
+
 POST {{DiagramComparer.Api_HostAddress}}/api/merge/raw/resolve
 Content-Type: application/json
 
