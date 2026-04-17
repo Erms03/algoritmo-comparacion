@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useForm } from "react-hook-form";
 import { analyzeMerge, compare, getHistoryEntry, listHistory, resolveMerge, resolveMergeRecommended } from "./api";
 import type {
   DiagramComparisonResult,
   DiagramMergeAnalysisResult,
   DiagramMergeResolutionResult,
-  OperationHistoryEntry,
-  OperationHistorySummary,
   ViewMode,
 } from "./types";
 
@@ -78,40 +78,125 @@ const mergeSeed = `{
   "edgeChoices": []
 }`;
 
+type JsonFormValues = {
+  payload: string;
+};
+
+type HistoryFilterValues = {
+  operationType: string;
+};
+
 function App() {
+  const queryClient = useQueryClient();
   const [view, setView] = useState<ViewMode>("compare");
-  const [compareInput, setCompareInput] = useState(compareSeed);
-  const [mergeInput, setMergeInput] = useState(mergeSeed);
+  const [status, setStatus] = useState("Ready");
+  const [error, setError] = useState<string | null>(null);
   const [compareResult, setCompareResult] = useState<DiagramComparisonResult | null>(null);
   const [mergeAnalysisResult, setMergeAnalysisResult] = useState<DiagramMergeAnalysisResult | null>(null);
   const [mergeResolutionResult, setMergeResolutionResult] = useState<DiagramMergeResolutionResult | null>(null);
-  const [historyItems, setHistoryItems] = useState<OperationHistorySummary[]>([]);
   const [selectedHistoryId, setSelectedHistoryId] = useState<string | null>(null);
-  const [selectedHistoryEntry, setSelectedHistoryEntry] = useState<OperationHistoryEntry | null>(null);
-  const [historyFilter, setHistoryFilter] = useState("");
-  const [status, setStatus] = useState("Ready");
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [appliedHistoryFilter, setAppliedHistoryFilter] = useState("");
 
-  useEffect(() => {
-    void refreshHistory();
-  }, []);
+  const compareForm = useForm<JsonFormValues>({
+    defaultValues: {
+      payload: compareSeed,
+    },
+  });
 
-  useEffect(() => {
-    if (!selectedHistoryId) {
-      setSelectedHistoryEntry(null);
-      return;
-    }
+  const mergeForm = useForm<JsonFormValues>({
+    defaultValues: {
+      payload: mergeSeed,
+    },
+  });
 
-    void (async () => {
-      try {
-        const entry = await getHistoryEntry(selectedHistoryId);
-        setSelectedHistoryEntry(entry);
-      } catch (reason) {
-        setError(reason instanceof Error ? reason.message : "Failed to load history entry.");
-      }
-    })();
-  }, [selectedHistoryId]);
+  const historyFilterForm = useForm<HistoryFilterValues>({
+    defaultValues: {
+      operationType: "",
+    },
+  });
+
+  const historyQuery = useQuery({
+    queryKey: ["history", appliedHistoryFilter],
+    queryFn: () => listHistory(appliedHistoryFilter || undefined),
+  });
+
+  const selectedHistoryQuery = useQuery({
+    queryKey: ["history-detail", selectedHistoryId],
+    queryFn: () => getHistoryEntry(selectedHistoryId!),
+    enabled: Boolean(selectedHistoryId),
+  });
+
+  const compareMutation = useMutation({
+    mutationFn: compare,
+    onMutate: () => {
+      setStatus("Running semantic comparison...");
+      setError(null);
+    },
+    onSuccess: async (result) => {
+      setCompareResult(result);
+      setMergeAnalysisResult(null);
+      setMergeResolutionResult(null);
+      setView("compare");
+      setStatus("Comparison completed");
+      await queryClient.invalidateQueries({ queryKey: ["history"] });
+    },
+    onError: handleMutationError,
+  });
+
+  const mergeAnalyzeMutation = useMutation({
+    mutationFn: analyzeMerge,
+    onMutate: () => {
+      setStatus("Analyzing merge conflict graph...");
+      setError(null);
+    },
+    onSuccess: async (result) => {
+      setMergeAnalysisResult(result);
+      setMergeResolutionResult(null);
+      setView("merge");
+      setStatus("Merge analysis completed");
+      await queryClient.invalidateQueries({ queryKey: ["history"] });
+    },
+    onError: handleMutationError,
+  });
+
+  const mergeResolveMutation = useMutation({
+    mutationFn: resolveMerge,
+    onMutate: () => {
+      setStatus("Applying chosen merge strategies...");
+      setError(null);
+    },
+    onSuccess: async (result) => {
+      setMergeResolutionResult(result);
+      setMergeAnalysisResult(null);
+      setView("merge");
+      setStatus("Manual merge resolution completed");
+      await queryClient.invalidateQueries({ queryKey: ["history"] });
+    },
+    onError: handleMutationError,
+  });
+
+  const mergeRecommendedMutation = useMutation({
+    mutationFn: resolveMergeRecommended,
+    onMutate: () => {
+      setStatus("Applying recommended resolution plan...");
+      setError(null);
+    },
+    onSuccess: async (result) => {
+      setMergeResolutionResult(result);
+      setMergeAnalysisResult(null);
+      setView("merge");
+      setStatus("Recommended merge resolution completed");
+      await queryClient.invalidateQueries({ queryKey: ["history"] });
+    },
+    onError: handleMutationError,
+  });
+
+  const busy =
+    compareMutation.isPending ||
+    mergeAnalyzeMutation.isPending ||
+    mergeResolveMutation.isPending ||
+    mergeRecommendedMutation.isPending ||
+    historyQuery.isFetching;
 
   const heroSummary = useMemo(() => {
     if (compareResult) {
@@ -133,286 +218,363 @@ function App() {
     return "Open a payload, inspect changes, and keep the timeline under control.";
   }, [compareResult, mergeAnalysisResult, mergeResolutionResult]);
 
-  async function handleCompare() {
-    await run("Running semantic comparison...", async () => {
-      const payload = JSON.parse(compareInput) as unknown;
-      const result = await compare(payload);
-      setCompareResult(result);
-      setMergeAnalysisResult(null);
-      setMergeResolutionResult(null);
-      setView("compare");
-      await refreshHistory();
-    });
+  function handleMutationError(reason: unknown) {
+    setError(reason instanceof Error ? reason.message : "Unexpected error");
+    setStatus("Failed");
   }
 
-  async function handleAnalyzeMerge() {
-    await run("Analyzing merge conflict graph...", async () => {
-      const payload = JSON.parse(mergeInput) as unknown;
-      const result = await analyzeMerge(payload);
-      setMergeAnalysisResult(result);
-      setMergeResolutionResult(null);
-      setView("merge");
-      await refreshHistory();
-    });
+  function submitCompare(values: JsonFormValues) {
+    compareMutation.mutate(parseJson(values.payload));
   }
 
-  async function handleResolveMerge() {
-    await run("Applying chosen merge strategies...", async () => {
-      const payload = JSON.parse(mergeInput) as unknown;
-      const result = await resolveMerge(payload);
-      setMergeResolutionResult(result);
-      setMergeAnalysisResult(null);
-      setView("merge");
-      await refreshHistory();
-    });
+  function submitMergeAnalyze(values: JsonFormValues) {
+    mergeAnalyzeMutation.mutate(parseJson(values.payload));
   }
 
-  async function handleResolveRecommended() {
-    await run("Applying recommended resolution plan...", async () => {
-      const payload = JSON.parse(mergeInput) as unknown;
-      const result = await resolveMergeRecommended(payload);
-      setMergeResolutionResult(result);
-      setMergeAnalysisResult(null);
-      setView("merge");
-      await refreshHistory();
-    });
+  function submitMergeResolve(values: JsonFormValues) {
+    mergeResolveMutation.mutate(parseJson(values.payload));
   }
 
-  async function refreshHistory() {
-    await run("Refreshing operation timeline...", async () => {
-      const items = await listHistory(historyFilter || undefined);
-      setHistoryItems(items);
-      if (items.length > 0 && !selectedHistoryId) {
-        setSelectedHistoryId(items[0].id);
-      }
-    }, false);
+  function submitMergeRecommended(values: JsonFormValues) {
+    mergeRecommendedMutation.mutate(parseJson(values.payload));
   }
 
-  async function run(message: string, action: () => Promise<void>, clearError = true) {
-    setBusy(true);
-    setStatus(message);
-    if (clearError) {
-      setError(null);
-    }
-
-    try {
-      await action();
-      setStatus("Completed");
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Unexpected error");
-      setStatus("Failed");
-    } finally {
-      setBusy(false);
-    }
+  function applyHistoryFilter(values: HistoryFilterValues) {
+    setAppliedHistoryFilter(values.operationType.trim());
+    setSelectedHistoryId(null);
+    void queryClient.invalidateQueries({ queryKey: ["history"] });
   }
+
+  function parseJson(value: string): unknown {
+    return JSON.parse(value) as unknown;
+  }
+
+  const historyItems = historyQuery.data ?? [];
+  const selectedHistoryEntry = selectedHistoryQuery.data ?? null;
 
   return (
-    <div className="shell">
-      <aside className="sidebar">
-        <div className="brand-block">
-          <p className="eyebrow">Diagram Version Desk</p>
-          <h1>Versionado semantico para diagramas</h1>
-          <p className="brand-copy">{heroSummary}</p>
-        </div>
-
-        <nav className="nav-panel">
-          <button className={view === "compare" ? "nav-item active" : "nav-item"} onClick={() => setView("compare")}>
-            Compare
-          </button>
-          <button className={view === "merge" ? "nav-item active" : "nav-item"} onClick={() => setView("merge")}>
-            Merge
-          </button>
-          <button className={view === "history" ? "nav-item active" : "nav-item"} onClick={() => setView("history")}>
-            History
-          </button>
-        </nav>
-
-        <section className="status-card">
-          <span className={busy ? "pulse-dot active" : "pulse-dot"} />
-          <div>
-            <strong>{status}</strong>
-            <p>{error ?? "Backend connected to compare, merge, and inspect operation history."}</p>
-          </div>
-        </section>
-
-        <section className="history-card">
-          <div className="section-head">
-            <h2>Timeline</h2>
-            <button onClick={() => void refreshHistory()} disabled={busy}>
-              Refresh
-            </button>
-          </div>
-
-          <input
-            className="filter-input"
-            placeholder="Filter by operation type"
-            value={historyFilter}
-            onChange={(event) => setHistoryFilter(event.target.value)}
-          />
-
-          <div className="timeline-list">
-            {historyItems.map((item) => (
-              <button
-                key={item.id}
-                className={selectedHistoryId === item.id ? "timeline-item selected" : "timeline-item"}
-                onClick={() => {
-                  setSelectedHistoryId(item.id);
-                  setView("history");
-                }}
-              >
-                <span className="timeline-type">{item.operationType}</span>
-                <strong>{new Date(item.createdAtUtc).toLocaleString()}</strong>
-                <p>{item.summary}</p>
-              </button>
-            ))}
-          </div>
-        </section>
-      </aside>
-
-      <main className="workspace">
-        {view === "compare" && (
-          <section className="panel-grid">
-            <section className="editor-panel">
-              <div className="section-head">
-                <h2>Comparison Payload</h2>
-                <div className="actions">
-                  <button onClick={() => setCompareInput(compareSeed)}>Reset</button>
-                  <button className="accent" onClick={() => void handleCompare()} disabled={busy}>
-                    Run Compare
-                  </button>
-                </div>
-              </div>
-              <textarea value={compareInput} onChange={(event) => setCompareInput(event.target.value)} spellCheck={false} />
+    <div className="min-h-screen bg-transparent text-slate-100">
+      <div className="grid min-h-screen grid-cols-1 xl:grid-cols-[320px_minmax(0,1fr)]">
+        <aside className="border-b border-white/10 bg-slate-950/70 p-4 backdrop-blur xl:border-r xl:border-b-0">
+          <div className="space-y-4">
+            <section className="rounded-[28px] border border-white/10 bg-slate-950/60 p-5 shadow-2xl shadow-black/20">
+              <p className="mb-2 text-xs font-semibold uppercase tracking-[0.24em] text-orange-300">Diagram Version Desk</p>
+              <h1 className="text-3xl font-semibold leading-none text-slate-50">Versionado semantico para diagramas</h1>
+              <p className="mt-4 text-sm text-slate-400">{heroSummary}</p>
             </section>
 
-            <section className="result-panel">
-              <div className="section-head">
-                <h2>Inspection</h2>
+            <nav className="grid gap-2 rounded-[28px] border border-white/10 bg-slate-950/60 p-3 shadow-2xl shadow-black/20">
+              <NavButton active={view === "compare"} onClick={() => setView("compare")}>
+                Compare
+              </NavButton>
+              <NavButton active={view === "merge"} onClick={() => setView("merge")}>
+                Merge
+              </NavButton>
+              <NavButton active={view === "history"} onClick={() => setView("history")}>
+                History
+              </NavButton>
+            </nav>
+
+            <section className="flex items-start gap-3 rounded-[28px] border border-white/10 bg-slate-950/60 p-4 shadow-2xl shadow-black/20">
+              <span className={`mt-1 h-3 w-3 rounded-full ${busy ? "bg-emerald-300 shadow-[0_0_0_8px_rgba(110,231,183,0.12)]" : "bg-white/20"}`} />
+              <div>
+                <strong className="text-sm text-slate-50">{status}</strong>
+                <p className="mt-1 text-sm text-slate-400">{error ?? "Backend connected to compare, merge, and inspect operation history."}</p>
               </div>
-
-              {compareResult ? (
-                <>
-                  <div className="metric-strip">
-                    <Metric label="Similarity" value={`${(compareResult.similarityScore * 100).toFixed(0)}%`} />
-                    <Metric label="Modified Nodes" value={String(compareResult.modifiedNodes.length)} />
-                    <Metric label="Added Nodes" value={String(compareResult.addedNodes.length)} />
-                    <Metric label="Removed Nodes" value={String(compareResult.removedNodes.length)} />
-                  </div>
-
-                  <pre>{JSON.stringify(compareResult, null, 2)}</pre>
-                </>
-              ) : (
-                <EmptyState title="No comparison executed yet" body="Run a compare request to inspect semantic matches, differences, and similarity score." />
-              )}
-            </section>
-          </section>
-        )}
-
-        {view === "merge" && (
-          <section className="panel-grid">
-            <section className="editor-panel">
-              <div className="section-head">
-                <h2>Merge Payload</h2>
-                <div className="actions cluster">
-                  <button onClick={() => setMergeInput(mergeSeed)}>Reset</button>
-                  <button onClick={() => void handleAnalyzeMerge()} disabled={busy}>
-                    Analyze
-                  </button>
-                  <button onClick={() => void handleResolveRecommended()} disabled={busy}>
-                    Resolve Recommended
-                  </button>
-                  <button className="accent" onClick={() => void handleResolveMerge()} disabled={busy}>
-                    Resolve Manual
-                  </button>
-                </div>
-              </div>
-              <textarea value={mergeInput} onChange={(event) => setMergeInput(event.target.value)} spellCheck={false} />
             </section>
 
-            <section className="result-panel">
-              <div className="section-head">
-                <h2>Merge Console</h2>
-              </div>
-
-              {mergeResolutionResult ? (
-                <>
-                  <div className="metric-strip">
-                    <Metric label="Resolved" value={mergeResolutionResult.isFullyResolved ? "Yes" : "Partial"} />
-                    <Metric label="Applied" value={String(mergeResolutionResult.appliedNodeResolutions.length + mergeResolutionResult.appliedEdgeResolutions.length)} />
-                    <Metric label="Pending" value={String(mergeResolutionResult.remainingNodeConflicts.length + mergeResolutionResult.remainingEdgeConflicts.length)} />
-                  </div>
-                  <pre>{JSON.stringify(mergeResolutionResult, null, 2)}</pre>
-                </>
-              ) : mergeAnalysisResult ? (
-                <>
-                  <div className="metric-strip">
-                    <Metric label="Conflicts" value={String(mergeAnalysisResult.nodeConflicts.length + mergeAnalysisResult.edgeConflicts.length)} />
-                    <Metric label="Nodes" value={String(mergeAnalysisResult.nodeConflicts.length)} />
-                    <Metric label="Edges" value={String(mergeAnalysisResult.edgeConflicts.length)} />
-                  </div>
-                  <pre>{JSON.stringify(mergeAnalysisResult, null, 2)}</pre>
-                </>
-              ) : (
-                <EmptyState title="No merge action executed yet" body="Analyze or resolve a merge payload to inspect conflicts and applied decisions." />
-              )}
-            </section>
-          </section>
-        )}
-
-        {view === "history" && (
-          <section className="panel-grid single">
-            <section className="history-detail-panel">
-              <div className="section-head">
-                <h2>History Detail</h2>
-                <button onClick={() => void refreshHistory()} disabled={busy}>
-                  Refresh Timeline
+            <section className="flex min-h-[320px] flex-col gap-3 rounded-[28px] border border-white/10 bg-slate-950/60 p-4 shadow-2xl shadow-black/20">
+              <div className="flex items-center justify-between gap-3">
+                <h2 className="text-sm font-semibold uppercase tracking-[0.16em] text-slate-300">Timeline</h2>
+                <button
+                  className="rounded-full border border-white/10 px-4 py-2 text-sm text-slate-200 transition hover:border-orange-300/50 hover:text-white"
+                  onClick={() => void historyQuery.refetch()}
+                  disabled={busy}
+                >
+                  Refresh
                 </button>
               </div>
 
-              {selectedHistoryEntry ? (
-                <div className="history-detail">
-                  <div className="history-hero">
-                    <span className="timeline-type">{selectedHistoryEntry.operationType}</span>
-                    <strong>{new Date(selectedHistoryEntry.createdAtUtc).toLocaleString()}</strong>
-                    <p>{selectedHistoryEntry.summary}</p>
-                  </div>
+              <form className="space-y-2" onSubmit={historyFilterForm.handleSubmit(applyHistoryFilter)}>
+                <input
+                  {...historyFilterForm.register("operationType")}
+                  className="w-full rounded-2xl border border-white/10 bg-slate-950/80 px-4 py-3 text-sm text-slate-100 outline-none ring-0 placeholder:text-slate-500 focus:border-orange-300/40"
+                  placeholder="Filter by operation type"
+                />
+                <button className="w-full rounded-full bg-white/5 px-4 py-2 text-sm text-slate-200 transition hover:border-orange-300/50 hover:bg-white/10" type="submit">
+                  Apply Filter
+                </button>
+              </form>
 
-                  <div className="history-columns">
-                    <div>
-                      <h3>Request</h3>
-                      <pre>{selectedHistoryEntry.requestJson}</pre>
-                    </div>
-                    <div>
-                      <h3>Response</h3>
-                      <pre>{selectedHistoryEntry.responseJson}</pre>
-                    </div>
+              <div className="grid gap-3 overflow-auto pr-1">
+                {historyItems.map((item) => (
+                  <button
+                    key={item.id}
+                    className={`rounded-3xl border px-4 py-4 text-left transition ${
+                      selectedHistoryId === item.id
+                        ? "border-orange-300/40 bg-orange-400/10"
+                        : "border-white/8 bg-white/[0.03] hover:border-orange-300/30 hover:bg-white/[0.06]"
+                    }`}
+                    onClick={() => {
+                      setSelectedHistoryId(item.id);
+                      setView("history");
+                    }}
+                  >
+                    <span className="mb-2 inline-flex rounded-full bg-white/8 px-2.5 py-1 text-[11px] uppercase tracking-[0.16em] text-orange-100">
+                      {item.operationType}
+                    </span>
+                    <strong className="block text-sm text-slate-50">{new Date(item.createdAtUtc).toLocaleString()}</strong>
+                    <p className="mt-2 text-sm text-slate-400">{item.summary}</p>
+                  </button>
+                ))}
+
+                {historyItems.length === 0 && (
+                  <EmptyState title="No timeline entries yet" body="Run a compare or merge action to populate the operation history." />
+                )}
+              </div>
+            </section>
+          </div>
+        </aside>
+
+        <main className="p-4">
+          {view === "compare" && (
+            <div className="grid min-h-[calc(100vh-2rem)] grid-cols-1 gap-4 2xl:grid-cols-[minmax(0,1.05fr)_minmax(360px,0.95fr)]">
+              <section className="flex min-w-0 flex-col gap-4 rounded-[28px] border border-white/10 bg-slate-950/80 p-4 shadow-2xl shadow-black/20">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <h2 className="text-lg font-semibold text-slate-50">Comparison Payload</h2>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      className="rounded-full border border-white/10 px-4 py-2 text-sm text-slate-200 transition hover:border-orange-300/50"
+                      onClick={() => compareForm.reset({ payload: compareSeed })}
+                      type="button"
+                    >
+                      Reset
+                    </button>
+                    <button
+                      className="rounded-full bg-linear-to-r from-orange-400 to-amber-300 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:brightness-110"
+                      onClick={compareForm.handleSubmit(submitCompare)}
+                      type="button"
+                      disabled={busy}
+                    >
+                      Run Compare
+                    </button>
                   </div>
                 </div>
-              ) : (
-                <EmptyState title="No history item selected" body="Choose an operation from the timeline to inspect the stored request and response." />
-              )}
-            </section>
-          </section>
-        )}
-      </main>
+
+                <textarea
+                  {...compareForm.register("payload")}
+                  className="min-h-[540px] w-full flex-1 resize-y rounded-[24px] border border-white/10 bg-slate-950/90 p-5 font-mono text-sm leading-6 text-slate-100 outline-none placeholder:text-slate-500 focus:border-orange-300/40"
+                  spellCheck={false}
+                />
+              </section>
+
+              <section className="flex min-w-0 flex-col gap-4 rounded-[28px] border border-white/10 bg-slate-950/80 p-4 shadow-2xl shadow-black/20">
+                <div className="flex items-center justify-between gap-3">
+                  <h2 className="text-lg font-semibold text-slate-50">Inspection</h2>
+                </div>
+
+                {compareResult ? (
+                  <>
+                    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                      <Metric label="Similarity" value={`${(compareResult.similarityScore * 100).toFixed(0)}%`} />
+                      <Metric label="Modified Nodes" value={String(compareResult.modifiedNodes.length)} />
+                      <Metric label="Added Nodes" value={String(compareResult.addedNodes.length)} />
+                      <Metric label="Removed Nodes" value={String(compareResult.removedNodes.length)} />
+                    </div>
+
+                    <pre className="min-h-[420px] flex-1 overflow-auto rounded-[24px] border border-white/6 bg-slate-950/90 p-4 text-sm text-slate-200">
+                      {JSON.stringify(compareResult, null, 2)}
+                    </pre>
+                  </>
+                ) : (
+                  <EmptyState
+                    title="No comparison executed yet"
+                    body="Run a compare request to inspect semantic matches, differences, and the similarity score."
+                  />
+                )}
+              </section>
+            </div>
+          )}
+
+          {view === "merge" && (
+            <div className="grid min-h-[calc(100vh-2rem)] grid-cols-1 gap-4 2xl:grid-cols-[minmax(0,1.05fr)_minmax(360px,0.95fr)]">
+              <section className="flex min-w-0 flex-col gap-4 rounded-[28px] border border-white/10 bg-slate-950/80 p-4 shadow-2xl shadow-black/20">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <h2 className="text-lg font-semibold text-slate-50">Merge Payload</h2>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      className="rounded-full border border-white/10 px-4 py-2 text-sm text-slate-200 transition hover:border-orange-300/50"
+                      onClick={() => mergeForm.reset({ payload: mergeSeed })}
+                      type="button"
+                    >
+                      Reset
+                    </button>
+                    <button
+                      className="rounded-full border border-white/10 px-4 py-2 text-sm text-slate-200 transition hover:border-orange-300/50"
+                      onClick={mergeForm.handleSubmit(submitMergeAnalyze)}
+                      type="button"
+                      disabled={busy}
+                    >
+                      Analyze
+                    </button>
+                    <button
+                      className="rounded-full border border-white/10 px-4 py-2 text-sm text-slate-200 transition hover:border-orange-300/50"
+                      onClick={mergeForm.handleSubmit(submitMergeRecommended)}
+                      type="button"
+                      disabled={busy}
+                    >
+                      Resolve Recommended
+                    </button>
+                    <button
+                      className="rounded-full bg-linear-to-r from-orange-400 to-amber-300 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:brightness-110"
+                      onClick={mergeForm.handleSubmit(submitMergeResolve)}
+                      type="button"
+                      disabled={busy}
+                    >
+                      Resolve Manual
+                    </button>
+                  </div>
+                </div>
+
+                <textarea
+                  {...mergeForm.register("payload")}
+                  className="min-h-[540px] w-full flex-1 resize-y rounded-[24px] border border-white/10 bg-slate-950/90 p-5 font-mono text-sm leading-6 text-slate-100 outline-none placeholder:text-slate-500 focus:border-orange-300/40"
+                  spellCheck={false}
+                />
+              </section>
+
+              <section className="flex min-w-0 flex-col gap-4 rounded-[28px] border border-white/10 bg-slate-950/80 p-4 shadow-2xl shadow-black/20">
+                <div className="flex items-center justify-between gap-3">
+                  <h2 className="text-lg font-semibold text-slate-50">Merge Console</h2>
+                </div>
+
+                {mergeResolutionResult ? (
+                  <>
+                    <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+                      <Metric label="Resolved" value={mergeResolutionResult.isFullyResolved ? "Yes" : "Partial"} />
+                      <Metric
+                        label="Applied"
+                        value={String(mergeResolutionResult.appliedNodeResolutions.length + mergeResolutionResult.appliedEdgeResolutions.length)}
+                      />
+                      <Metric
+                        label="Pending"
+                        value={String(mergeResolutionResult.remainingNodeConflicts.length + mergeResolutionResult.remainingEdgeConflicts.length)}
+                      />
+                    </div>
+
+                    <pre className="min-h-[420px] flex-1 overflow-auto rounded-[24px] border border-white/6 bg-slate-950/90 p-4 text-sm text-slate-200">
+                      {JSON.stringify(mergeResolutionResult, null, 2)}
+                    </pre>
+                  </>
+                ) : mergeAnalysisResult ? (
+                  <>
+                    <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+                      <Metric label="Conflicts" value={String(mergeAnalysisResult.nodeConflicts.length + mergeAnalysisResult.edgeConflicts.length)} />
+                      <Metric label="Node Conflicts" value={String(mergeAnalysisResult.nodeConflicts.length)} />
+                      <Metric label="Edge Conflicts" value={String(mergeAnalysisResult.edgeConflicts.length)} />
+                    </div>
+
+                    <pre className="min-h-[420px] flex-1 overflow-auto rounded-[24px] border border-white/6 bg-slate-950/90 p-4 text-sm text-slate-200">
+                      {JSON.stringify(mergeAnalysisResult, null, 2)}
+                    </pre>
+                  </>
+                ) : (
+                  <EmptyState
+                    title="No merge action executed yet"
+                    body="Analyze or resolve a merge payload to inspect conflicts and applied decisions."
+                  />
+                )}
+              </section>
+            </div>
+          )}
+
+          {view === "history" && (
+            <div className="grid min-h-[calc(100vh-2rem)] grid-cols-1 gap-4">
+              <section className="flex min-w-0 flex-col gap-4 rounded-[28px] border border-white/10 bg-slate-950/80 p-4 shadow-2xl shadow-black/20">
+                <div className="flex items-center justify-between gap-3">
+                  <h2 className="text-lg font-semibold text-slate-50">History Detail</h2>
+                  <button
+                    className="rounded-full border border-white/10 px-4 py-2 text-sm text-slate-200 transition hover:border-orange-300/50"
+                    onClick={() => void historyQuery.refetch()}
+                    disabled={busy}
+                  >
+                    Refresh Timeline
+                  </button>
+                </div>
+
+                {selectedHistoryEntry ? (
+                  <div className="grid gap-4">
+                    <div className="rounded-[24px] border border-white/10 bg-white/[0.03] p-4">
+                      <span className="mb-2 inline-flex rounded-full bg-white/8 px-2.5 py-1 text-[11px] uppercase tracking-[0.16em] text-orange-100">
+                        {selectedHistoryEntry.operationType}
+                      </span>
+                      <strong className="block text-slate-50">{new Date(selectedHistoryEntry.createdAtUtc).toLocaleString()}</strong>
+                      <p className="mt-2 text-sm text-slate-400">{selectedHistoryEntry.summary}</p>
+                    </div>
+
+                    <div className="grid gap-4 xl:grid-cols-2">
+                      <section className="min-w-0 rounded-[24px] border border-white/10 bg-slate-950/90 p-4">
+                        <h3 className="mb-3 text-sm font-semibold uppercase tracking-[0.16em] text-slate-300">Request</h3>
+                        <pre className="overflow-auto text-sm text-slate-200">{selectedHistoryEntry.requestJson}</pre>
+                      </section>
+                      <section className="min-w-0 rounded-[24px] border border-white/10 bg-slate-950/90 p-4">
+                        <h3 className="mb-3 text-sm font-semibold uppercase tracking-[0.16em] text-slate-300">Response</h3>
+                        <pre className="overflow-auto text-sm text-slate-200">{selectedHistoryEntry.responseJson}</pre>
+                      </section>
+                    </div>
+                  </div>
+                ) : (
+                  <EmptyState
+                    title="No history item selected"
+                    body="Choose an operation from the timeline to inspect the stored request and response."
+                  />
+                )}
+              </section>
+            </div>
+          )}
+        </main>
+      </div>
     </div>
+  );
+}
+
+function NavButton({
+  active,
+  onClick,
+  children,
+}: {
+  active: boolean;
+  onClick: () => void;
+  children: string;
+}) {
+  return (
+    <button
+      className={`w-full rounded-full px-4 py-3 text-left text-sm font-medium transition ${
+        active
+          ? "bg-linear-to-r from-orange-400 to-amber-300 text-slate-950"
+          : "border border-white/10 bg-white/[0.03] text-slate-200 hover:border-orange-300/40 hover:text-white"
+      }`}
+      onClick={onClick}
+    >
+      {children}
+    </button>
   );
 }
 
 function Metric({ label, value }: { label: string; value: string }) {
   return (
-    <div className="metric-card">
-      <span>{label}</span>
-      <strong>{value}</strong>
+    <div className="rounded-[22px] border border-white/8 bg-white/[0.03] px-4 py-3">
+      <span className="block text-xs uppercase tracking-[0.14em] text-slate-400">{label}</span>
+      <strong className="text-xl text-slate-50">{value}</strong>
     </div>
   );
 }
 
 function EmptyState({ title, body }: { title: string; body: string }) {
   return (
-    <div className="empty-state">
-      <h3>{title}</h3>
-      <p>{body}</p>
+    <div className="rounded-[24px] border border-dashed border-white/12 bg-white/[0.02] p-6">
+      <h3 className="text-lg font-semibold text-slate-50">{title}</h3>
+      <p className="mt-2 max-w-2xl text-sm text-slate-400">{body}</p>
     </div>
   );
 }
