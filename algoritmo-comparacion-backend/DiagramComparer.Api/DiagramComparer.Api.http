@@ -70,6 +70,14 @@ Content-Type: application/json
 
 ###
 
+GET {{DiagramComparer.Api_HostAddress}}/api/history?limit=10
+
+###
+
+GET {{DiagramComparer.Api_HostAddress}}/api/history?limit=10&operationType=MergeResolve
+
+###
+
 POST {{DiagramComparer.Api_HostAddress}}/api/merge/analyze
 Content-Type: application/json
 

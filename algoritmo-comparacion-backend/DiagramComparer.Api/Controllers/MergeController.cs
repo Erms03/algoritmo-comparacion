@@ -2,6 +2,7 @@ using DiagramComparer.Api.Contracts;
 using DiagramComparer.Core.Application;
 using DiagramComparer.Core.Exceptions;
 using DiagramComparer.Core.Models;
+using DiagramComparer.Core.Services;
 using Microsoft.AspNetCore.Mvc;
 
 namespace DiagramComparer.Api.Controllers;
@@ -10,12 +11,14 @@ namespace DiagramComparer.Api.Controllers;
 [Route("api/[controller]")]
 public sealed class MergeController(
     IDiagramMergeFacade mergeFacade,
-    IDiagramConflictResolutionFacade conflictResolutionFacade) : ControllerBase
+    IDiagramConflictResolutionFacade conflictResolutionFacade,
+    IOperationHistoryService historyService,
+    ILogger<MergeController> logger) : ControllerBase
 {
     [HttpPost("analyze")]
     [ProducesResponseType(typeof(DiagramMergeAnalysisResult), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    public ActionResult<DiagramMergeAnalysisResult> Analyze([FromBody] MergeAnalyzeRequest request)
+    public async Task<ActionResult<DiagramMergeAnalysisResult>> Analyze([FromBody] MergeAnalyzeRequest request)
     {
         if (request.Base is null || request.Left is null || request.Right is null)
         {
@@ -23,13 +26,14 @@ public sealed class MergeController(
         }
 
         var result = mergeFacade.Analyze(request.Base, request.Left, request.Right);
+        await TryRecordAsync(OperationHistoryType.MergeAnalyze, request, result);
         return Ok(result);
     }
 
     [HttpPost("raw/analyze")]
     [ProducesResponseType(typeof(DiagramMergeAnalysisResult), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    public ActionResult<DiagramMergeAnalysisResult> AnalyzeRaw([FromBody] MergeAnalyzeRawRequest request)
+    public async Task<ActionResult<DiagramMergeAnalysisResult>> AnalyzeRaw([FromBody] MergeAnalyzeRawRequest request)
     {
         if (request.Base is null || request.Left is null || request.Right is null)
         {
@@ -55,6 +59,7 @@ public sealed class MergeController(
                     Content = request.Right.Content
                 });
 
+            await TryRecordAsync(OperationHistoryType.MergeAnalyzeRaw, request, result);
             return Ok(result);
         }
         catch (UnsupportedDiagramFormatException exception)
@@ -74,7 +79,7 @@ public sealed class MergeController(
     [HttpPost("resolve")]
     [ProducesResponseType(typeof(DiagramMergeResolutionResult), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    public ActionResult<DiagramMergeResolutionResult> Resolve([FromBody] MergeResolveRequest request)
+    public async Task<ActionResult<DiagramMergeResolutionResult>> Resolve([FromBody] MergeResolveRequest request)
     {
         if (request.Base is null || request.Left is null || request.Right is null)
         {
@@ -88,13 +93,14 @@ public sealed class MergeController(
             ParseChoices(request.NodeChoices),
             ParseChoices(request.EdgeChoices));
 
+        await TryRecordAsync(OperationHistoryType.MergeResolve, request, result);
         return Ok(result);
     }
 
     [HttpPost("resolve/recommended")]
     [ProducesResponseType(typeof(DiagramMergeResolutionResult), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    public ActionResult<DiagramMergeResolutionResult> ResolveRecommended([FromBody] MergeAnalyzeRequest request)
+    public async Task<ActionResult<DiagramMergeResolutionResult>> ResolveRecommended([FromBody] MergeAnalyzeRequest request)
     {
         if (request.Base is null || request.Left is null || request.Right is null)
         {
@@ -102,13 +108,14 @@ public sealed class MergeController(
         }
 
         var result = conflictResolutionFacade.ResolveUsingRecommendations(request.Base, request.Left, request.Right);
+        await TryRecordAsync(OperationHistoryType.MergeResolveRecommended, request, result);
         return Ok(result);
     }
 
     [HttpPost("raw/resolve")]
     [ProducesResponseType(typeof(DiagramMergeResolutionResult), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    public ActionResult<DiagramMergeResolutionResult> ResolveRaw([FromBody] MergeResolveRawRequest request)
+    public async Task<ActionResult<DiagramMergeResolutionResult>> ResolveRaw([FromBody] MergeResolveRawRequest request)
     {
         if (request.Base is null || request.Left is null || request.Right is null)
         {
@@ -136,6 +143,7 @@ public sealed class MergeController(
                 ParseChoices(request.NodeChoices),
                 ParseChoices(request.EdgeChoices));
 
+            await TryRecordAsync(OperationHistoryType.MergeResolveRaw, request, result);
             return Ok(result);
         }
         catch (UnsupportedDiagramFormatException exception)
@@ -155,7 +163,7 @@ public sealed class MergeController(
     [HttpPost("raw/resolve/recommended")]
     [ProducesResponseType(typeof(DiagramMergeResolutionResult), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    public ActionResult<DiagramMergeResolutionResult> ResolveRawRecommended([FromBody] MergeAnalyzeRawRequest request)
+    public async Task<ActionResult<DiagramMergeResolutionResult>> ResolveRawRecommended([FromBody] MergeAnalyzeRawRequest request)
     {
         if (request.Base is null || request.Left is null || request.Right is null)
         {
@@ -181,6 +189,7 @@ public sealed class MergeController(
                     Content = request.Right.Content
                 });
 
+            await TryRecordAsync(OperationHistoryType.MergeResolveRawRecommended, request, result);
             return Ok(result);
         }
         catch (UnsupportedDiagramFormatException exception)
@@ -205,5 +214,17 @@ public sealed class MergeController(
                 Enum.Parse<MergeResolutionStrategy>(contract.Strategy, ignoreCase: true),
                 contract.PropertyName))
             .ToArray();
+    }
+
+    private async Task TryRecordAsync(OperationHistoryType operationType, object request, object response)
+    {
+        try
+        {
+            await historyService.RecordAsync(operationType, request, response, HttpContext.RequestAborted);
+        }
+        catch (Exception exception)
+        {
+            logger.LogWarning(exception, "Failed to persist history for {OperationType}.", operationType);
+        }
     }
 }

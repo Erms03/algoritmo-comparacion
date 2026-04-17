@@ -2,6 +2,7 @@ using DiagramComparer.Core.Application;
 using DiagramComparer.Core.Factories;
 using DiagramComparer.Core.Normalization;
 using DiagramComparer.Core.Services;
+using DiagramComparer.Api.Persistence;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -15,6 +16,9 @@ builder.Services.AddSingleton<IDiagramNormalizerFactory, DiagramNormalizerFactor
 builder.Services.AddSingleton<IDiagramComparisonService, DiagramComparisonService>();
 builder.Services.AddSingleton<IMergeAnalysisService, MergeAnalysisService>();
 builder.Services.AddSingleton<IMergeResolutionService, MergeResolutionService>();
+builder.Services.Configure<MongoHistoryOptions>(builder.Configuration.GetSection("MongoHistory"));
+builder.Services.AddSingleton<IOperationHistoryRepository, MongoOperationHistoryRepository>();
+builder.Services.AddSingleton<IOperationHistoryService, OperationHistoryService>();
 builder.Services.AddSingleton<IDiagramComparisonFacade, DiagramComparisonFacade>();
 builder.Services.AddSingleton<IDiagramMergeFacade, DiagramMergeFacade>();
 builder.Services.AddSingleton<IDiagramConflictResolutionFacade, DiagramConflictResolutionFacade>();
