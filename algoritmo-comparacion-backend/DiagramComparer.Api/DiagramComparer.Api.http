@@ -70,6 +70,50 @@ Content-Type: application/json
 
 ###
 
+POST {{DiagramComparer.Api_HostAddress}}/api/merge/analyze
+Content-Type: application/json
+
+{
+  "base": {
+    "diagramId": "base",
+    "diagramType": "architecture",
+    "nodes": [
+      {
+        "id": "api",
+        "type": "service",
+        "label": "API"
+      }
+    ],
+    "edges": []
+  },
+  "left": {
+    "diagramId": "left",
+    "diagramType": "architecture",
+    "nodes": [
+      {
+        "id": "api",
+        "type": "service",
+        "label": "API Gateway"
+      }
+    ],
+    "edges": []
+  },
+  "right": {
+    "diagramId": "right",
+    "diagramType": "architecture",
+    "nodes": [
+      {
+        "id": "api",
+        "type": "service",
+        "label": "Public API"
+      }
+    ],
+    "edges": []
+  }
+}
+
+###
+
 POST {{DiagramComparer.Api_HostAddress}}/api/compare/raw
 Content-Type: application/json
 

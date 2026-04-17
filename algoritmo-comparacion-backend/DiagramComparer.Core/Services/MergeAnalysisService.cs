@@ -1,0 +1,269 @@
+using DiagramComparer.Core.Models;
+
+namespace DiagramComparer.Core.Services;
+
+public sealed class MergeAnalysisService : IMergeAnalysisService
+{
+    public DiagramMergeAnalysisResult Analyze(NormalizedDiagram @base, NormalizedDiagram left, NormalizedDiagram right)
+    {
+        ArgumentNullException.ThrowIfNull(@base);
+        ArgumentNullException.ThrowIfNull(left);
+        ArgumentNullException.ThrowIfNull(right);
+
+        var mergedNodes = new List<DiagramNode>();
+        var mergedEdges = new List<DiagramEdge>();
+        var nodeConflicts = new List<NodeMergeConflict>();
+        var edgeConflicts = new List<EdgeMergeConflict>();
+
+        AnalyzeNodes(@base, left, right, mergedNodes, nodeConflicts);
+        AnalyzeEdges(@base, left, right, mergedEdges, edgeConflicts);
+
+        return new DiagramMergeAnalysisResult
+        {
+            MergedDiagram = new NormalizedDiagram
+            {
+                DiagramId = right.DiagramId ?? left.DiagramId ?? @base.DiagramId,
+                DiagramType = right.DiagramType ?? left.DiagramType ?? @base.DiagramType,
+                Nodes = mergedNodes.OrderBy(node => node.Id, StringComparer.OrdinalIgnoreCase).ToList(),
+                Edges = mergedEdges.OrderBy(edge => edge.Id, StringComparer.OrdinalIgnoreCase).ToList()
+            },
+            NodeConflicts = nodeConflicts,
+            EdgeConflicts = edgeConflicts
+        };
+    }
+
+    private static void AnalyzeNodes(
+        NormalizedDiagram @base,
+        NormalizedDiagram left,
+        NormalizedDiagram right,
+        ICollection<DiagramNode> mergedNodes,
+        ICollection<NodeMergeConflict> conflicts)
+    {
+        var baseNodes = @base.Nodes.ToDictionary(GetNodeKey, StringComparer.OrdinalIgnoreCase);
+        var leftNodes = left.Nodes.ToDictionary(GetNodeKey, StringComparer.OrdinalIgnoreCase);
+        var rightNodes = right.Nodes.ToDictionary(GetNodeKey, StringComparer.OrdinalIgnoreCase);
+
+        foreach (var key in baseNodes.Keys.Concat(leftNodes.Keys).Concat(rightNodes.Keys).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            baseNodes.TryGetValue(key, out var baseNode);
+            leftNodes.TryGetValue(key, out var leftNode);
+            rightNodes.TryGetValue(key, out var rightNode);
+
+            var resolution = ResolveNode(baseNode, leftNode, rightNode, key);
+            if (resolution.MergedNode is not null)
+            {
+                mergedNodes.Add(resolution.MergedNode);
+            }
+
+            if (resolution.Conflict is not null)
+            {
+                conflicts.Add(resolution.Conflict);
+            }
+        }
+    }
+
+    private static void AnalyzeEdges(
+        NormalizedDiagram @base,
+        NormalizedDiagram left,
+        NormalizedDiagram right,
+        ICollection<DiagramEdge> mergedEdges,
+        ICollection<EdgeMergeConflict> conflicts)
+    {
+        var baseEdges = @base.Edges.ToDictionary(GetEdgeKey, StringComparer.OrdinalIgnoreCase);
+        var leftEdges = left.Edges.ToDictionary(GetEdgeKey, StringComparer.OrdinalIgnoreCase);
+        var rightEdges = right.Edges.ToDictionary(GetEdgeKey, StringComparer.OrdinalIgnoreCase);
+
+        foreach (var key in baseEdges.Keys.Concat(leftEdges.Keys).Concat(rightEdges.Keys).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            baseEdges.TryGetValue(key, out var baseEdge);
+            leftEdges.TryGetValue(key, out var leftEdge);
+            rightEdges.TryGetValue(key, out var rightEdge);
+
+            var resolution = ResolveEdge(baseEdge, leftEdge, rightEdge, key);
+            if (resolution.MergedEdge is not null)
+            {
+                mergedEdges.Add(resolution.MergedEdge);
+            }
+
+            if (resolution.Conflict is not null)
+            {
+                conflicts.Add(resolution.Conflict);
+            }
+        }
+    }
+
+    private static NodeResolution ResolveNode(DiagramNode? baseNode, DiagramNode? leftNode, DiagramNode? rightNode, string key)
+    {
+        if (NodeEquals(leftNode, rightNode))
+        {
+            return new NodeResolution(leftNode, null);
+        }
+
+        if (NodeEquals(baseNode, leftNode) && !NodeEquals(baseNode, rightNode))
+        {
+            return new NodeResolution(rightNode, null);
+        }
+
+        if (NodeEquals(baseNode, rightNode) && !NodeEquals(baseNode, leftNode))
+        {
+            return new NodeResolution(leftNode, null);
+        }
+
+        if (baseNode is null)
+        {
+            if (leftNode is null)
+            {
+                return new NodeResolution(rightNode, null);
+            }
+
+            if (rightNode is null)
+            {
+                return new NodeResolution(leftNode, null);
+            }
+
+            return new NodeResolution(null, new NodeMergeConflict(key, "Concurrent node creation with different content.", baseNode, leftNode, rightNode));
+        }
+
+        if (leftNode is null && rightNode is null)
+        {
+            return new NodeResolution(null, null);
+        }
+
+        if (leftNode is null || rightNode is null)
+        {
+            return new NodeResolution(null, new NodeMergeConflict(key, "Node deleted in one branch and modified in the other.", baseNode, leftNode, rightNode));
+        }
+
+        return new NodeResolution(null, new NodeMergeConflict(key, "Node modified differently in both branches.", baseNode, leftNode, rightNode));
+    }
+
+    private static EdgeResolution ResolveEdge(DiagramEdge? baseEdge, DiagramEdge? leftEdge, DiagramEdge? rightEdge, string key)
+    {
+        if (EdgeEquals(leftEdge, rightEdge))
+        {
+            return new EdgeResolution(leftEdge, null);
+        }
+
+        if (EdgeEquals(baseEdge, leftEdge) && !EdgeEquals(baseEdge, rightEdge))
+        {
+            return new EdgeResolution(rightEdge, null);
+        }
+
+        if (EdgeEquals(baseEdge, rightEdge) && !EdgeEquals(baseEdge, leftEdge))
+        {
+            return new EdgeResolution(leftEdge, null);
+        }
+
+        if (baseEdge is null)
+        {
+            if (leftEdge is null)
+            {
+                return new EdgeResolution(rightEdge, null);
+            }
+
+            if (rightEdge is null)
+            {
+                return new EdgeResolution(leftEdge, null);
+            }
+
+            return new EdgeResolution(null, new EdgeMergeConflict(key, "Concurrent edge creation with different content.", baseEdge, leftEdge, rightEdge));
+        }
+
+        if (leftEdge is null && rightEdge is null)
+        {
+            return new EdgeResolution(null, null);
+        }
+
+        if (leftEdge is null || rightEdge is null)
+        {
+            return new EdgeResolution(null, new EdgeMergeConflict(key, "Edge deleted in one branch and modified in the other.", baseEdge, leftEdge, rightEdge));
+        }
+
+        return new EdgeResolution(null, new EdgeMergeConflict(key, "Edge modified differently in both branches.", baseEdge, leftEdge, rightEdge));
+    }
+
+    private static string GetNodeKey(DiagramNode node)
+    {
+        if (!string.IsNullOrWhiteSpace(node.Id))
+        {
+            return $"node:id:{node.Id.Trim()}";
+        }
+
+        return $"node:fallback:{node.Type.Trim()}|{node.Label?.Trim()}";
+    }
+
+    private static string GetEdgeKey(DiagramEdge edge)
+    {
+        if (!string.IsNullOrWhiteSpace(edge.Id))
+        {
+            return $"edge:id:{edge.Id.Trim()}";
+        }
+
+        return $"edge:fallback:{edge.SourceId.Trim()}|{edge.TargetId.Trim()}|{edge.Type.Trim()}|{edge.Label?.Trim()}";
+    }
+
+    private static bool NodeEquals(DiagramNode? left, DiagramNode? right)
+    {
+        if (ReferenceEquals(left, right))
+        {
+            return true;
+        }
+
+        if (left is null || right is null)
+        {
+            return false;
+        }
+
+        return string.Equals(left.Id, right.Id, StringComparison.Ordinal) &&
+               string.Equals(left.Type, right.Type, StringComparison.Ordinal) &&
+               string.Equals(left.Label, right.Label, StringComparison.Ordinal) &&
+               DictionaryEquals(left.Properties, right.Properties);
+    }
+
+    private static bool EdgeEquals(DiagramEdge? left, DiagramEdge? right)
+    {
+        if (ReferenceEquals(left, right))
+        {
+            return true;
+        }
+
+        if (left is null || right is null)
+        {
+            return false;
+        }
+
+        return string.Equals(left.Id, right.Id, StringComparison.Ordinal) &&
+               string.Equals(left.SourceId, right.SourceId, StringComparison.Ordinal) &&
+               string.Equals(left.TargetId, right.TargetId, StringComparison.Ordinal) &&
+               string.Equals(left.Type, right.Type, StringComparison.Ordinal) &&
+               string.Equals(left.Label, right.Label, StringComparison.Ordinal) &&
+               DictionaryEquals(left.Properties, right.Properties);
+    }
+
+    private static bool DictionaryEquals(IReadOnlyDictionary<string, string?> left, IReadOnlyDictionary<string, string?> right)
+    {
+        if (left.Count != right.Count)
+        {
+            return false;
+        }
+
+        foreach (var key in left.Keys)
+        {
+            if (!right.TryGetValue(key, out var rightValue))
+            {
+                return false;
+            }
+
+            if (!string.Equals(left[key], rightValue, StringComparison.Ordinal))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private sealed record NodeResolution(DiagramNode? MergedNode, NodeMergeConflict? Conflict);
+
+    private sealed record EdgeResolution(DiagramEdge? MergedEdge, EdgeMergeConflict? Conflict);
+}
