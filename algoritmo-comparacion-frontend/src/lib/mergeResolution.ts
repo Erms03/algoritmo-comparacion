@@ -1,9 +1,9 @@
-import type { ConflictResolutionChoiceDraft, MergeResolutionStrategy } from "../types";
+import type { ConflictResolutionChoiceDraft, DiagramModel, MergeResolutionStrategy } from "../types";
 
 type MergePayloadBase = {
-  base: unknown;
-  left: unknown;
-  right: unknown;
+  base: DiagramModel;
+  left: DiagramModel;
+  right: DiagramModel;
 };
 
 export function upsertResolutionChoice(
@@ -62,4 +62,12 @@ export function buildManualResolvePayload(
     nodeChoices,
     edgeChoices,
   };
+}
+
+export function extractMergeSourceDiagrams(payloadText: string): Partial<MergePayloadBase> | null {
+  try {
+    return JSON.parse(payloadText) as Partial<MergePayloadBase>;
+  } catch {
+    return null;
+  }
 }

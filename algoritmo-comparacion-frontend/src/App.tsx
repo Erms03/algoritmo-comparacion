@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { analyzeMerge, compare, getHistoryEntry, listHistory, resolveMerge, resolveMergeRecommended } from "./api";
 import { compareSeed, mergeSeed } from "./constants/seeds";
-import { buildManualResolvePayload, upsertResolutionChoice } from "./lib/mergeResolution";
+import { buildManualResolvePayload, extractMergeSourceDiagrams, upsertResolutionChoice } from "./lib/mergeResolution";
 import {
   type CompareSelection,
   type ConflictSelection,
@@ -160,6 +160,8 @@ function App() {
 
   const historyItems = historyQuery.data ?? [];
   const selectedHistoryEntry = selectedHistoryQuery.data ?? null;
+  const mergePayloadText = mergeForm.watch("payload");
+  const mergePayloadPreview = useMemo(() => extractMergeSourceDiagrams(mergePayloadText), [mergePayloadText]);
   const compareChanges = useMemo(() => collectCompareChanges(compareResult), [compareResult]);
   const selectedCompareItem = selectCompareChange(compareChanges, selectedCompareChange);
   const mergeConflicts = useMemo(() => collectMergeConflicts(mergeAnalysisResult, mergeResolutionResult), [mergeAnalysisResult, mergeResolutionResult]);
@@ -312,6 +314,7 @@ function App() {
               onSelectNodeElementStrategy={selectNodeElementStrategy}
               onSelectEdgePropertyStrategy={selectEdgePropertyStrategy}
               onSelectEdgeElementStrategy={selectEdgeElementStrategy}
+              mergePayloadPreview={mergePayloadPreview}
             />
           )}
 

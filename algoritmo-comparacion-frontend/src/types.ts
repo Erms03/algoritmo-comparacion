@@ -28,6 +28,13 @@ export interface DiagramEdge {
   properties: Record<string, string | null>;
 }
 
+export interface DiagramModel {
+  diagramId?: string | null;
+  diagramType?: string | null;
+  nodes: DiagramNode[];
+  edges: DiagramEdge[];
+}
+
 export interface PropertyChange {
   propertyName: string;
   leftValue?: string | null;
@@ -115,12 +122,7 @@ export interface EdgeMergeConflict {
 }
 
 export interface DiagramMergeAnalysisResult {
-  mergedDiagram: {
-    diagramId?: string | null;
-    diagramType?: string | null;
-    nodes: DiagramNode[];
-    edges: DiagramEdge[];
-  };
+  mergedDiagram: DiagramModel;
   nodeConflicts: NodeMergeConflict[];
   edgeConflicts: EdgeMergeConflict[];
   hasConflicts: boolean;
@@ -133,12 +135,7 @@ export interface AppliedConflictResolution {
 }
 
 export interface DiagramMergeResolutionResult {
-  resolvedDiagram: {
-    diagramId?: string | null;
-    diagramType?: string | null;
-    nodes: DiagramNode[];
-    edges: DiagramEdge[];
-  };
+  resolvedDiagram: DiagramModel;
   appliedNodeResolutions: AppliedConflictResolution[];
   appliedEdgeResolutions: AppliedConflictResolution[];
   remainingNodeConflicts: NodeMergeConflict[];

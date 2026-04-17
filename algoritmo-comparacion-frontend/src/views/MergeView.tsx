@@ -2,6 +2,7 @@ import type { UseFormRegisterReturn } from "react-hook-form";
 import type { ConflictSelection } from "../lib/workbench";
 import type {
   ConflictResolutionChoiceDraft,
+  DiagramModel,
   DiagramMergeAnalysisResult,
   DiagramMergeResolutionResult,
   EdgeMergeConflict,
@@ -9,6 +10,7 @@ import type {
   NodeMergeConflict,
 } from "../types";
 import { ConflictInspector } from "../components/inspectors/ConflictInspector";
+import { DiagramOverviewComparison } from "../components/inspectors/DiagramOverviewComparison";
 import { ChangeListSection } from "../components/ui/ChangeListSection";
 import { EmptyState } from "../components/ui/EmptyState";
 import { Metric } from "../components/ui/Metric";
@@ -33,6 +35,11 @@ type MergeViewProps = {
   onSelectNodeElementStrategy: (elementKey: string, strategy: MergeResolutionStrategy) => void;
   onSelectEdgePropertyStrategy: (elementKey: string, propertyName: string, strategy: MergeResolutionStrategy) => void;
   onSelectEdgeElementStrategy: (elementKey: string, strategy: MergeResolutionStrategy) => void;
+  mergePayloadPreview: Partial<{
+    base: DiagramModel;
+    left: DiagramModel;
+    right: DiagramModel;
+  }> | null;
 };
 
 export function MergeView({
@@ -53,8 +60,15 @@ export function MergeView({
   onSelectNodeElementStrategy,
   onSelectEdgePropertyStrategy,
   onSelectEdgeElementStrategy,
+  mergePayloadPreview,
 }: MergeViewProps) {
   const selectedDecisionsCount = nodeResolutionChoices.length + edgeResolutionChoices.length;
+  const resultDiagram = currentMergeSummary
+    ? "resolvedDiagram" in currentMergeSummary
+      ? currentMergeSummary.resolvedDiagram
+      : currentMergeSummary.mergedDiagram
+    : null;
+  const resultLabel = currentMergeSummary && "resolvedDiagram" in currentMergeSummary ? "Resolved" : "Merge Candidate";
 
   return (
     <div className="grid min-h-[calc(100vh-2rem)] grid-cols-1 gap-4 2xl:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)]">
@@ -131,6 +145,14 @@ export function MergeView({
                 value={"isFullyResolved" in currentMergeSummary ? (currentMergeSummary.isFullyResolved ? "Yes" : "Partial") : currentMergeSummary.hasConflicts ? "Pending" : "Clean"}
               />
             </div>
+
+            <DiagramOverviewComparison
+              base={mergePayloadPreview?.base}
+              left={mergePayloadPreview?.left}
+              right={mergePayloadPreview?.right}
+              result={resultDiagram}
+              resultLabel={resultLabel}
+            />
 
             <div className="grid min-h-[420px] grid-cols-1 gap-4 xl:grid-cols-[300px_minmax(0,1fr)]">
               <div className="space-y-3 overflow-auto rounded-[24px] border border-white/10 bg-slate-950/70 p-3">
