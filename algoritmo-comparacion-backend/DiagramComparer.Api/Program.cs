@@ -3,12 +3,21 @@ using DiagramComparer.Core.Factories;
 using DiagramComparer.Core.Normalization;
 using DiagramComparer.Core.Services;
 using DiagramComparer.Api.Persistence;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 
 var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
 
-builder.Services.AddControllers();
+builder.Services
+    .AddControllers()
+    .AddJsonOptions(options =>
+    {
+        options.JsonSerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
+        options.JsonSerializerOptions.DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull;
+        options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter());
+    });
 builder.Services.AddSingleton<IDiagramNormalizer, NormalizedJsonDiagramNormalizer>();
 builder.Services.AddSingleton<IDiagramNormalizer, NormalizedXmlDiagramNormalizer>();
 builder.Services.AddSingleton<IDiagramNormalizer, GraphMlDiagramNormalizer>();
