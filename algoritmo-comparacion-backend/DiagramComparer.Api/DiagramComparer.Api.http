@@ -134,6 +134,84 @@ Content-Type: application/json
 
 ###
 
+POST {{DiagramComparer.Api_HostAddress}}/api/merge/resolve
+Content-Type: application/json
+
+{
+  "base": {
+    "diagramId": "base",
+    "diagramType": "architecture",
+    "nodes": [
+      {
+        "id": "api",
+        "type": "service",
+        "label": "API"
+      }
+    ],
+    "edges": []
+  },
+  "left": {
+    "diagramId": "left",
+    "diagramType": "architecture",
+    "nodes": [
+      {
+        "id": "api",
+        "type": "service",
+        "label": "API Gateway"
+      }
+    ],
+    "edges": []
+  },
+  "right": {
+    "diagramId": "right",
+    "diagramType": "architecture",
+    "nodes": [
+      {
+        "id": "api",
+        "type": "service",
+        "label": "Public API"
+      }
+    ],
+    "edges": []
+  },
+  "nodeChoices": [
+    {
+      "elementKey": "node:id:api",
+      "strategy": "KeepLeft"
+    }
+  ],
+  "edgeChoices": []
+}
+
+###
+
+POST {{DiagramComparer.Api_HostAddress}}/api/merge/raw/resolve
+Content-Type: application/json
+
+{
+  "base": {
+    "format": "normalized-json",
+    "content": "{\n  \"diagramId\": \"base\",\n  \"nodes\": [\n    {\n      \"id\": \"api\",\n      \"type\": \"service\",\n      \"label\": \"API\"\n    }\n  ],\n  \"edges\": []\n}"
+  },
+  "left": {
+    "format": "normalized-json",
+    "content": "{\n  \"diagramId\": \"left\",\n  \"nodes\": [\n    {\n      \"id\": \"api\",\n      \"type\": \"service\",\n      \"label\": \"API Gateway\"\n    }\n  ],\n  \"edges\": []\n}"
+  },
+  "right": {
+    "format": "normalized-json",
+    "content": "{\n  \"diagramId\": \"right\",\n  \"nodes\": [\n    {\n      \"id\": \"api\",\n      \"type\": \"service\",\n      \"label\": \"Public API\"\n    }\n  ],\n  \"edges\": []\n}"
+  },
+  "nodeChoices": [
+    {
+      "elementKey": "node:id:api",
+      "strategy": "KeepRight"
+    }
+  ],
+  "edgeChoices": []
+}
+
+###
+
 POST {{DiagramComparer.Api_HostAddress}}/api/compare/raw
 Content-Type: application/json
 

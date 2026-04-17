@@ -170,7 +170,7 @@ public sealed class MergeAnalysisService(IDiagramComparisonService comparisonSer
                 return new NodeResolution(leftNode, null);
             }
 
-            return new NodeResolution(null, new NodeMergeConflict(key, "Concurrent node creation with different content.", baseNode, leftNode, rightNode));
+            return new NodeResolution(null, new NodeMergeConflict(key, "Concurrent node creation with different content.", baseNode, leftNode, rightNode, BuildNodeOptions(baseNode, leftNode, rightNode, MergeResolutionStrategy.KeepLeft)));
         }
 
         if (leftNode is null && rightNode is null)
@@ -180,10 +180,11 @@ public sealed class MergeAnalysisService(IDiagramComparisonService comparisonSer
 
         if (leftNode is null || rightNode is null)
         {
-            return new NodeResolution(null, new NodeMergeConflict(key, "Node deleted in one branch and modified in the other.", baseNode, leftNode, rightNode));
+            var recommended = leftNode is null ? MergeResolutionStrategy.KeepRight : MergeResolutionStrategy.KeepLeft;
+            return new NodeResolution(null, new NodeMergeConflict(key, "Node deleted in one branch and modified in the other.", baseNode, leftNode, rightNode, BuildNodeOptions(baseNode, leftNode, rightNode, recommended)));
         }
 
-        return new NodeResolution(null, new NodeMergeConflict(key, "Node modified differently in both branches.", baseNode, leftNode, rightNode));
+        return new NodeResolution(null, new NodeMergeConflict(key, "Node modified differently in both branches.", baseNode, leftNode, rightNode, BuildNodeOptions(baseNode, leftNode, rightNode, MergeResolutionStrategy.KeepLeft)));
     }
 
     private static EdgeResolution ResolveEdge(DiagramEdge? baseEdge, DiagramEdge? leftEdge, DiagramEdge? rightEdge, string key)
@@ -215,7 +216,7 @@ public sealed class MergeAnalysisService(IDiagramComparisonService comparisonSer
                 return new EdgeResolution(leftEdge, null);
             }
 
-            return new EdgeResolution(null, new EdgeMergeConflict(key, "Concurrent edge creation with different content.", baseEdge, leftEdge, rightEdge));
+            return new EdgeResolution(null, new EdgeMergeConflict(key, "Concurrent edge creation with different content.", baseEdge, leftEdge, rightEdge, BuildEdgeOptions(baseEdge, leftEdge, rightEdge, MergeResolutionStrategy.KeepLeft)));
         }
 
         if (leftEdge is null && rightEdge is null)
@@ -225,10 +226,67 @@ public sealed class MergeAnalysisService(IDiagramComparisonService comparisonSer
 
         if (leftEdge is null || rightEdge is null)
         {
-            return new EdgeResolution(null, new EdgeMergeConflict(key, "Edge deleted in one branch and modified in the other.", baseEdge, leftEdge, rightEdge));
+            var recommended = leftEdge is null ? MergeResolutionStrategy.KeepRight : MergeResolutionStrategy.KeepLeft;
+            return new EdgeResolution(null, new EdgeMergeConflict(key, "Edge deleted in one branch and modified in the other.", baseEdge, leftEdge, rightEdge, BuildEdgeOptions(baseEdge, leftEdge, rightEdge, recommended)));
         }
 
-        return new EdgeResolution(null, new EdgeMergeConflict(key, "Edge modified differently in both branches.", baseEdge, leftEdge, rightEdge));
+        return new EdgeResolution(null, new EdgeMergeConflict(key, "Edge modified differently in both branches.", baseEdge, leftEdge, rightEdge, BuildEdgeOptions(baseEdge, leftEdge, rightEdge, MergeResolutionStrategy.KeepLeft)));
+    }
+
+    private static IReadOnlyCollection<ConflictResolutionOption> BuildNodeOptions(
+        DiagramNode? baseNode,
+        DiagramNode? leftNode,
+        DiagramNode? rightNode,
+        MergeResolutionStrategy recommended)
+    {
+        var options = new List<ConflictResolutionOption>();
+
+        if (baseNode is not null)
+        {
+            options.Add(new ConflictResolutionOption(MergeResolutionStrategy.KeepBase, "Use the base version of the node.", recommended == MergeResolutionStrategy.KeepBase));
+        }
+
+        if (leftNode is not null)
+        {
+            options.Add(new ConflictResolutionOption(MergeResolutionStrategy.KeepLeft, "Use the left branch version of the node.", recommended == MergeResolutionStrategy.KeepLeft));
+        }
+
+        if (rightNode is not null)
+        {
+            options.Add(new ConflictResolutionOption(MergeResolutionStrategy.KeepRight, "Use the right branch version of the node.", recommended == MergeResolutionStrategy.KeepRight));
+        }
+
+        options.Add(new ConflictResolutionOption(MergeResolutionStrategy.Delete, "Remove the node from the merged diagram.", recommended == MergeResolutionStrategy.Delete));
+
+        return options;
+    }
+
+    private static IReadOnlyCollection<ConflictResolutionOption> BuildEdgeOptions(
+        DiagramEdge? baseEdge,
+        DiagramEdge? leftEdge,
+        DiagramEdge? rightEdge,
+        MergeResolutionStrategy recommended)
+    {
+        var options = new List<ConflictResolutionOption>();
+
+        if (baseEdge is not null)
+        {
+            options.Add(new ConflictResolutionOption(MergeResolutionStrategy.KeepBase, "Use the base version of the edge.", recommended == MergeResolutionStrategy.KeepBase));
+        }
+
+        if (leftEdge is not null)
+        {
+            options.Add(new ConflictResolutionOption(MergeResolutionStrategy.KeepLeft, "Use the left branch version of the edge.", recommended == MergeResolutionStrategy.KeepLeft));
+        }
+
+        if (rightEdge is not null)
+        {
+            options.Add(new ConflictResolutionOption(MergeResolutionStrategy.KeepRight, "Use the right branch version of the edge.", recommended == MergeResolutionStrategy.KeepRight));
+        }
+
+        options.Add(new ConflictResolutionOption(MergeResolutionStrategy.Delete, "Remove the edge from the merged diagram.", recommended == MergeResolutionStrategy.Delete));
+
+        return options;
     }
 
     private static string GetNodeKey(DiagramNode node)

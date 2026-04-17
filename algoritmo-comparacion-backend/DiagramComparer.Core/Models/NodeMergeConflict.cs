@@ -5,4 +5,5 @@ public sealed record NodeMergeConflict(
     string Reason,
     DiagramNode? BaseNode,
     DiagramNode? LeftNode,
-    DiagramNode? RightNode);
+    DiagramNode? RightNode,
+    IReadOnlyCollection<ConflictResolutionOption> Options);

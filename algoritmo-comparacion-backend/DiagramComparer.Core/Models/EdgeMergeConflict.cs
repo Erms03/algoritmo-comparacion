@@ -5,4 +5,5 @@ public sealed record EdgeMergeConflict(
     string Reason,
     DiagramEdge? BaseEdge,
     DiagramEdge? LeftEdge,
-    DiagramEdge? RightEdge);
+    DiagramEdge? RightEdge,
+    IReadOnlyCollection<ConflictResolutionOption> Options);

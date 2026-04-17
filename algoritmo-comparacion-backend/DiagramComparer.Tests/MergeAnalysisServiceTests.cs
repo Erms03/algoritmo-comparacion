@@ -55,6 +55,8 @@ public sealed class MergeAnalysisServiceTests
         Assert.True(result.HasConflicts);
         var conflict = Assert.Single(result.NodeConflicts);
         Assert.Contains("modified differently", conflict.Reason);
+        Assert.Contains(conflict.Options, option => option.Strategy == MergeResolutionStrategy.KeepLeft);
+        Assert.Contains(conflict.Options, option => option.Strategy == MergeResolutionStrategy.KeepRight);
         Assert.Empty(result.MergedDiagram.Nodes);
     }
 
