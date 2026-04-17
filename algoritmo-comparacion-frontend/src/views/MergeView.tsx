@@ -1,6 +1,13 @@
 import type { UseFormRegisterReturn } from "react-hook-form";
 import type { ConflictSelection } from "../lib/workbench";
-import type { DiagramMergeAnalysisResult, DiagramMergeResolutionResult, EdgeMergeConflict, NodeMergeConflict } from "../types";
+import type {
+  ConflictResolutionChoiceDraft,
+  DiagramMergeAnalysisResult,
+  DiagramMergeResolutionResult,
+  EdgeMergeConflict,
+  MergeResolutionStrategy,
+  NodeMergeConflict,
+} from "../types";
 import { ConflictInspector } from "../components/inspectors/ConflictInspector";
 import { ChangeListSection } from "../components/ui/ChangeListSection";
 import { EmptyState } from "../components/ui/EmptyState";
@@ -20,6 +27,12 @@ type MergeViewProps = {
   selectedConflict: ConflictSelection;
   selectedMergeConflict: NodeMergeConflict | EdgeMergeConflict | null;
   onSelectConflict: (selection: ConflictSelection) => void;
+  nodeResolutionChoices: ConflictResolutionChoiceDraft[];
+  edgeResolutionChoices: ConflictResolutionChoiceDraft[];
+  onSelectNodePropertyStrategy: (elementKey: string, propertyName: string, strategy: MergeResolutionStrategy) => void;
+  onSelectNodeElementStrategy: (elementKey: string, strategy: MergeResolutionStrategy) => void;
+  onSelectEdgePropertyStrategy: (elementKey: string, propertyName: string, strategy: MergeResolutionStrategy) => void;
+  onSelectEdgeElementStrategy: (elementKey: string, strategy: MergeResolutionStrategy) => void;
 };
 
 export function MergeView({
@@ -34,7 +47,15 @@ export function MergeView({
   selectedConflict,
   selectedMergeConflict,
   onSelectConflict,
+  nodeResolutionChoices,
+  edgeResolutionChoices,
+  onSelectNodePropertyStrategy,
+  onSelectNodeElementStrategy,
+  onSelectEdgePropertyStrategy,
+  onSelectEdgeElementStrategy,
 }: MergeViewProps) {
+  const selectedDecisionsCount = nodeResolutionChoices.length + edgeResolutionChoices.length;
+
   return (
     <div className="grid min-h-[calc(100vh-2rem)] grid-cols-1 gap-4 2xl:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)]">
       <section className="flex min-w-0 flex-col gap-4 rounded-[28px] border border-white/10 bg-slate-950/80 p-4 shadow-2xl shadow-black/20">
@@ -70,7 +91,7 @@ export function MergeView({
               type="button"
               disabled={busy}
             >
-              Resolve Manual
+              Resolve Manual {selectedDecisionsCount > 0 ? `(${selectedDecisionsCount})` : ""}
             </button>
           </div>
         </div>
@@ -149,13 +170,39 @@ export function MergeView({
                         tone="emerald"
                       />
                     ))}
+                    </ChangeListSection>
+                )}
+
+                {selectedDecisionsCount > 0 && (
+                  <ChangeListSection title="Draft Decisions" count={selectedDecisionsCount}>
+                    {nodeResolutionChoices.concat(edgeResolutionChoices).map((item, index) => (
+                      <SimpleEntityRow
+                        key={`${item.elementKey}-${item.propertyName ?? "all"}-${index}`}
+                        title={item.propertyName ?? item.elementKey}
+                        subtitle={`${item.strategy} for ${item.elementKey}`}
+                        tone="emerald"
+                      />
+                    ))}
                   </ChangeListSection>
                 )}
               </div>
 
               <div className="min-w-0 rounded-[24px] border border-white/10 bg-slate-950/70 p-4">
                 {selectedMergeConflict ? (
-                  <ConflictInspector conflict={selectedMergeConflict} />
+                  <ConflictInspector
+                    conflict={selectedMergeConflict}
+                    selectedChoices={isNodeConflict(selectedMergeConflict) ? nodeResolutionChoices : edgeResolutionChoices}
+                    onSelectPropertyStrategy={(elementKey, propertyName, strategy) =>
+                      isNodeConflict(selectedMergeConflict)
+                        ? onSelectNodePropertyStrategy(elementKey, propertyName, strategy)
+                        : onSelectEdgePropertyStrategy(elementKey, propertyName, strategy)
+                    }
+                    onSelectElementStrategy={(elementKey, strategy) =>
+                      isNodeConflict(selectedMergeConflict)
+                        ? onSelectNodeElementStrategy(elementKey, strategy)
+                        : onSelectEdgeElementStrategy(elementKey, strategy)
+                    }
+                  />
                 ) : (
                   <EmptyState
                     title="No conflict selected"
@@ -179,4 +226,8 @@ export function MergeView({
       </section>
     </div>
   );
+}
+
+function isNodeConflict(conflict: NodeMergeConflict | EdgeMergeConflict): conflict is NodeMergeConflict {
+  return "baseNode" in conflict;
 }

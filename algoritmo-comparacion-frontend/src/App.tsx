@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { analyzeMerge, compare, getHistoryEntry, listHistory, resolveMerge, resolveMergeRecommended } from "./api";
 import { compareSeed, mergeSeed } from "./constants/seeds";
+import { buildManualResolvePayload, upsertResolutionChoice } from "./lib/mergeResolution";
 import {
   type CompareSelection,
   type ConflictSelection,
@@ -13,7 +14,14 @@ import {
   selectCompareChange,
   selectMergeConflict,
 } from "./lib/workbench";
-import type { DiagramComparisonResult, DiagramMergeAnalysisResult, DiagramMergeResolutionResult, ViewMode } from "./types";
+import type {
+  ConflictResolutionChoiceDraft,
+  DiagramComparisonResult,
+  DiagramMergeAnalysisResult,
+  DiagramMergeResolutionResult,
+  MergeResolutionStrategy,
+  ViewMode,
+} from "./types";
 import { Sidebar } from "./components/layout/Sidebar";
 import { CompareView } from "./views/CompareView";
 import { HistoryView } from "./views/HistoryView";
@@ -39,6 +47,8 @@ function App() {
   const [appliedHistoryFilter, setAppliedHistoryFilter] = useState("");
   const [selectedConflict, setSelectedConflict] = useState<ConflictSelection>(null);
   const [selectedCompareChange, setSelectedCompareChange] = useState<CompareSelection>(null);
+  const [nodeResolutionChoices, setNodeResolutionChoices] = useState<ConflictResolutionChoiceDraft[]>([]);
+  const [edgeResolutionChoices, setEdgeResolutionChoices] = useState<ConflictResolutionChoiceDraft[]>([]);
 
   const compareForm = useForm<JsonFormValues>({
     defaultValues: { payload: compareSeed },
@@ -75,6 +85,8 @@ function App() {
       setMergeAnalysisResult(null);
       setMergeResolutionResult(null);
       setSelectedConflict(null);
+      setNodeResolutionChoices([]);
+      setEdgeResolutionChoices([]);
       setView("compare");
       setStatus("Comparison completed");
       await queryClient.invalidateQueries({ queryKey: ["history"] });
@@ -92,6 +104,8 @@ function App() {
       setMergeAnalysisResult(result);
       setMergeResolutionResult(null);
       setSelectedConflict(initialConflictSelection(result));
+      setNodeResolutionChoices([]);
+      setEdgeResolutionChoices([]);
       setView("merge");
       setStatus("Merge analysis completed");
       await queryClient.invalidateQueries({ queryKey: ["history"] });
@@ -109,6 +123,8 @@ function App() {
       setMergeResolutionResult(result);
       setMergeAnalysisResult(null);
       setSelectedConflict(initialConflictSelection(result));
+      setNodeResolutionChoices([]);
+      setEdgeResolutionChoices([]);
       setView("merge");
       setStatus("Manual merge resolution completed");
       await queryClient.invalidateQueries({ queryKey: ["history"] });
@@ -126,6 +142,8 @@ function App() {
       setMergeResolutionResult(result);
       setMergeAnalysisResult(null);
       setSelectedConflict(initialConflictSelection(result));
+      setNodeResolutionChoices([]);
+      setEdgeResolutionChoices([]);
       setView("merge");
       setStatus("Recommended merge resolution completed");
       await queryClient.invalidateQueries({ queryKey: ["history"] });
@@ -182,7 +200,7 @@ function App() {
   }
 
   function submitMergeResolve(values: JsonFormValues) {
-    mergeResolveMutation.mutate(parseJson(values.payload));
+    mergeResolveMutation.mutate(buildManualResolvePayload(parseJson(values.payload), nodeResolutionChoices, edgeResolutionChoices));
   }
 
   function submitMergeRecommended(values: JsonFormValues) {
@@ -196,6 +214,44 @@ function App() {
 
   function parseJson(value: string): unknown {
     return JSON.parse(value) as unknown;
+  }
+
+  function selectNodePropertyStrategy(elementKey: string, propertyName: string, strategy: MergeResolutionStrategy) {
+    setNodeResolutionChoices((choices) =>
+      upsertResolutionChoice(choices, {
+        elementKey,
+        propertyName,
+        strategy,
+      }),
+    );
+  }
+
+  function selectNodeElementStrategy(elementKey: string, strategy: MergeResolutionStrategy) {
+    setNodeResolutionChoices((choices) =>
+      upsertResolutionChoice(choices, {
+        elementKey,
+        strategy,
+      }),
+    );
+  }
+
+  function selectEdgePropertyStrategy(elementKey: string, propertyName: string, strategy: MergeResolutionStrategy) {
+    setEdgeResolutionChoices((choices) =>
+      upsertResolutionChoice(choices, {
+        elementKey,
+        propertyName,
+        strategy,
+      }),
+    );
+  }
+
+  function selectEdgeElementStrategy(elementKey: string, strategy: MergeResolutionStrategy) {
+    setEdgeResolutionChoices((choices) =>
+      upsertResolutionChoice(choices, {
+        elementKey,
+        strategy,
+      }),
+    );
   }
 
   return (
@@ -237,7 +293,11 @@ function App() {
             <MergeView
               busy={busy}
               payloadField={mergeForm.register("payload")}
-              onReset={() => mergeForm.reset({ payload: mergeSeed })}
+              onReset={() => {
+                mergeForm.reset({ payload: mergeSeed });
+                setNodeResolutionChoices([]);
+                setEdgeResolutionChoices([]);
+              }}
               onAnalyze={mergeForm.handleSubmit(submitMergeAnalyze)}
               onResolveRecommended={mergeForm.handleSubmit(submitMergeRecommended)}
               onResolveManual={mergeForm.handleSubmit(submitMergeResolve)}
@@ -246,6 +306,12 @@ function App() {
               selectedConflict={selectedConflict}
               selectedMergeConflict={selectedMergeConflict}
               onSelectConflict={setSelectedConflict}
+              nodeResolutionChoices={nodeResolutionChoices}
+              edgeResolutionChoices={edgeResolutionChoices}
+              onSelectNodePropertyStrategy={selectNodePropertyStrategy}
+              onSelectNodeElementStrategy={selectNodeElementStrategy}
+              onSelectEdgePropertyStrategy={selectEdgePropertyStrategy}
+              onSelectEdgeElementStrategy={selectEdgeElementStrategy}
             />
           )}
 

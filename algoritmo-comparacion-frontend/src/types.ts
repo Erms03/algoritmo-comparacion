@@ -86,6 +86,14 @@ export interface ConflictResolutionOption {
   isRecommended: boolean;
 }
 
+export type MergeResolutionStrategy = ConflictResolutionOption["strategy"];
+
+export interface ConflictResolutionChoiceDraft {
+  elementKey: string;
+  strategy: MergeResolutionStrategy;
+  propertyName?: string | null;
+}
+
 export interface NodeMergeConflict {
   elementKey: string;
   reason: string;

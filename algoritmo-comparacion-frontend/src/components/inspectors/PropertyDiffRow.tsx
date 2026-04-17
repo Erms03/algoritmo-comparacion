@@ -1,4 +1,5 @@
 import type { PropertyChange } from "../../types";
+import type { ReactNode } from "react";
 
 type ValuePillProps = {
   label: string;
@@ -8,6 +9,7 @@ type ValuePillProps = {
 
 type PropertyDiffRowProps = {
   change: PropertyChange;
+  actions?: ReactNode;
 };
 
 function ValuePill({ label, value, tone }: ValuePillProps) {
@@ -21,12 +23,15 @@ function ValuePill({ label, value, tone }: ValuePillProps) {
   );
 }
 
-export function PropertyDiffRow({ change }: PropertyDiffRowProps) {
+export function PropertyDiffRow({ change, actions }: PropertyDiffRowProps) {
   return (
-    <div className="grid gap-2 rounded-2xl border border-white/8 bg-white/[0.03] p-3 lg:grid-cols-[180px_minmax(0,1fr)_minmax(0,1fr)]">
+    <div className="rounded-2xl border border-white/8 bg-white/[0.03] p-3">
+      <div className="grid gap-2 lg:grid-cols-[180px_minmax(0,1fr)_minmax(0,1fr)]">
       <div className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-400">{change.propertyName}</div>
       <ValuePill label="Left" value={change.leftValue} tone="amber" />
       <ValuePill label="Right" value={change.rightValue} tone="sky" />
+      </div>
+      {actions ? <div className="mt-3">{actions}</div> : null}
     </div>
   );
 }
