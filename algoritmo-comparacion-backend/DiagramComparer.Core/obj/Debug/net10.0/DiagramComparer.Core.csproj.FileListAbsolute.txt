@@ -1,0 +1,11 @@
+/Users/dynamic/Tesis/algoritmo-comparacion/algoritmo-comparacion-backend/DiagramComparer.Core/bin/Debug/net10.0/DiagramComparer.Core.deps.json
+/Users/dynamic/Tesis/algoritmo-comparacion/algoritmo-comparacion-backend/DiagramComparer.Core/bin/Debug/net10.0/DiagramComparer.Core.dll
+/Users/dynamic/Tesis/algoritmo-comparacion/algoritmo-comparacion-backend/DiagramComparer.Core/bin/Debug/net10.0/DiagramComparer.Core.pdb
+/Users/dynamic/Tesis/algoritmo-comparacion/algoritmo-comparacion-backend/DiagramComparer.Core/obj/Debug/net10.0/DiagramComparer.Core.GeneratedMSBuildEditorConfig.editorconfig
+/Users/dynamic/Tesis/algoritmo-comparacion/algoritmo-comparacion-backend/DiagramComparer.Core/obj/Debug/net10.0/DiagramComparer.Core.AssemblyInfoInputs.cache
+/Users/dynamic/Tesis/algoritmo-comparacion/algoritmo-comparacion-backend/DiagramComparer.Core/obj/Debug/net10.0/DiagramComparer.Core.AssemblyInfo.cs
+/Users/dynamic/Tesis/algoritmo-comparacion/algoritmo-comparacion-backend/DiagramComparer.Core/obj/Debug/net10.0/DiagramComparer.Core.csproj.CoreCompileInputs.cache
+/Users/dynamic/Tesis/algoritmo-comparacion/algoritmo-comparacion-backend/DiagramComparer.Core/obj/Debug/net10.0/DiagramComparer.Core.dll
+/Users/dynamic/Tesis/algoritmo-comparacion/algoritmo-comparacion-backend/DiagramComparer.Core/obj/Debug/net10.0/refint/DiagramComparer.Core.dll
+/Users/dynamic/Tesis/algoritmo-comparacion/algoritmo-comparacion-backend/DiagramComparer.Core/obj/Debug/net10.0/DiagramComparer.Core.pdb
+/Users/dynamic/Tesis/algoritmo-comparacion/algoritmo-comparacion-backend/DiagramComparer.Core/obj/Debug/net10.0/ref/DiagramComparer.Core.dll

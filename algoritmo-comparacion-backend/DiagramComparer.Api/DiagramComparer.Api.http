@@ -1,0 +1,6 @@
+@DiagramComparer.Api_HostAddress = http://localhost:5047
+
+GET {{DiagramComparer.Api_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###

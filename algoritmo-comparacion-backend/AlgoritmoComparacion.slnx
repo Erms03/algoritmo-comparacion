@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="DiagramComparer.Api/DiagramComparer.Api.csproj" />
+  <Project Path="DiagramComparer.Core/DiagramComparer.Core.csproj" />
+  <Project Path="DiagramComparer.Tests/DiagramComparer.Tests.csproj" />
+</Solution>
